@@ -87,7 +87,7 @@ async def _run_demo_loop() -> None:
             saved_alert = save_alert(tick["alert"])
             await manager.broadcast(saved_alert)
 
-        await asyncio.sleep(1.0)
+        await asyncio.sleep(0.6)
 
 
 @asynccontextmanager

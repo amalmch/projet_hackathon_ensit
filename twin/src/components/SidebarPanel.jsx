@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { memo, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -22,7 +22,7 @@ const REMEDY_OPTIONS = [
   { value: "prelevement_eau_preuve", label: "Prélèvement eau + alerte (Phosphogypse GCT)" },
 ];
 
-export default function SidebarPanel({
+function SidebarPanel({
   posidoniaSites,
   alerts,
   missions,
@@ -37,10 +37,13 @@ export default function SidebarPanel({
   missionError,
 }) {
   const [tab, setTab] = useState("posidonia");
+  const [showAllSites, setShowAllSites] = useState(false);
   const [remede, setRemede] = useState("argile_modifiee");
   const [dose, setDose] = useState(12);
   const [operatorName, setOperatorName] = useState("operateur_1");
 
+  const visibleSites = showAllSites ? posidoniaSites : posidoniaSites.slice(0, 40);
+  const visibleAlerts = alerts.slice(0, 40);
   const contaminatedCount = posidoniaSites.filter((s) => s.status === "infected" || s.status === "dead_matte").length;
   const healthyCount = posidoniaSites.filter((s) => s.status === "healthy").length;
   const disinfectedCount = posidoniaSites.filter((s) => s.status === "disinfected").length;
@@ -121,7 +124,7 @@ export default function SidebarPanel({
               )}
             </div>
 
-            {posidoniaSites.map((site) => (
+            {visibleSites.map((site) => (
               <div key={site.id} className="item-card">
                 <div className="item-header">
                   <strong style={{ fontSize: 13 }}>
@@ -184,12 +187,18 @@ export default function SidebarPanel({
                 </div>
               </div>
             ))}
+
+            {posidoniaSites.length > 40 && !showAllSites && (
+              <button className="btn" onClick={() => setShowAllSites(true)}>
+                Afficher tous les {posidoniaSites.length} sites
+              </button>
+            )}
           </>
         )}
 
         {tab === "alerts" && (
           <>
-            {alerts.map((alert) => (
+            {visibleAlerts.map((alert) => (
               <div
                 key={alert.id}
                 className="item-card"
@@ -333,3 +342,5 @@ export default function SidebarPanel({
     </aside>
   );
 }
+
+export default memo(SidebarPanel);

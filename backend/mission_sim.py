@@ -78,57 +78,52 @@ class DroneMissionSimulator:
 
     def next_tick(self) -> dict[str, Any]:
         """Return dict with telemetry, optional posidonia detection, and optional alert."""
-        cycle_len = 32
+        cycle_len = 18
         target_idx = (self.step // cycle_len) % len(self.TARGETS)
         t_lat, t_lon, t_status, t_name, t_cause, t_notes = self.TARGETS[target_idx]
         c = self.step % cycle_len
 
-        # Compute smooth position approaching target, circling underwater, then ascending
-        if c < 9:
-            # Phase 1: Aerial approach from ~900m away down toward target
-            frac = c / 8.0
-            lat = t_lat + (1.0 - frac) * 0.0075 * math.cos(target_idx * 1.7)
-            lon = t_lon + (1.0 - frac) * 0.0095 * math.sin(target_idx * 1.7)
-            alt_m = 75.0 - frac * 55.0  # +75m -> +20m
+        # Fast, smooth 18-step cycle: sky -> dive -> inspect plants -> disinfect -> transit
+        if c < 5:
+            frac = c / 4.0
+            lat = t_lat + (1.0 - frac) * 0.0055 * math.cos(target_idx * 1.7)
+            lon = t_lon + (1.0 - frac) * 0.0070 * math.sin(target_idx * 1.7)
+            alt_m = 72.0 - frac * 54.0  # +72m -> +18m
             phase = "Surveillance Aerienne"
             spraying = False
-        elif c < 14:
-            # Phase 2: Dive through water surface (y=0) down to Posidonia meadow
-            frac = (c - 9) / 4.0
-            angle = frac * 0.8
-            lat = t_lat + 0.0005 * math.sin(angle)
-            lon = t_lon + 0.0006 * math.cos(angle)
-            alt_m = 20.0 - frac * 68.0  # +20m -> -48m (dives through y=0!)
+        elif c < 8:
+            frac = (c - 5) / 2.0
+            angle = frac * 0.7
+            lat = t_lat + 0.0004 * math.sin(angle)
+            lon = t_lon + 0.0005 * math.cos(angle)
+            alt_m = 18.0 - frac * 66.0  # +18m -> -48m (dives through y=0)
             phase = "Plongee Sous-Marine"
             spraying = False
-        elif c < 23:
-            # Phase 3: Underwater hover & close inspection of Posidonia plants
-            frac = (c - 14) / 8.0
+        elif c < 13:
+            frac = (c - 8) / 4.0
             angle = frac * math.pi * 2.0
-            lat = t_lat + 0.00045 * math.sin(angle)
-            lon = t_lon + 0.00055 * math.cos(angle)
-            alt_m = -48.0 - 8.0 * math.sin(frac * math.pi)  # -48m .. -56m right above plants
+            lat = t_lat + 0.0004 * math.sin(angle)
+            lon = t_lon + 0.0005 * math.cos(angle)
+            alt_m = -48.0 - 6.0 * math.sin(frac * math.pi)
             phase = "Inspection Plantes (Sous l'eau)"
             spraying = False
-        elif c < 28:
-            # Phase 4: Surface & targeted disinfection if infected (never over healthy!)
-            frac = (c - 23) / 4.0
-            lat = t_lat + 0.0004 * math.cos(frac * math.pi)
-            lon = t_lon + 0.0004 * math.sin(frac * math.pi)
+        elif c < 16:
+            frac = (c - 13) / 2.0
+            lat = t_lat + 0.00035 * math.cos(frac * math.pi)
+            lon = t_lon + 0.00035 * math.sin(frac * math.pi)
             if t_status == "infected":
-                alt_m = -20.0 + frac * 48.0  # rises to +28m while spraying target polygon
+                alt_m = -20.0 + frac * 48.0
                 phase = "Epandage Remede (Zone Infectee)"
-                spraying = frac > 0.35
+                spraying = frac > 0.3
             else:
-                alt_m = -40.0 + frac * 90.0  # rises cleanly, no spraying over healthy Posidonia!
+                alt_m = -36.0 + frac * 86.0
                 phase = "Remontee (Herbier Sain Protege)"
                 spraying = False
         else:
-            # Phase 5: Climb back to aerial cruise altitude
-            frac = (c - 28) / 3.0
-            lat = t_lat + frac * 0.0035 * math.cos((target_idx + 1) * 1.7)
-            lon = t_lon + frac * 0.0045 * math.sin((target_idx + 1) * 1.7)
-            alt_m = 28.0 + frac * 47.0
+            frac = (c - 16) / 2.0
+            lat = t_lat + frac * 0.003 * math.cos((target_idx + 1) * 1.7)
+            lon = t_lon + frac * 0.004 * math.sin((target_idx + 1) * 1.7)
+            alt_m = 28.0 + frac * 44.0
             phase = "Transit Aerien"
             spraying = False
 
@@ -162,8 +157,8 @@ class DroneMissionSimulator:
         posidonia = None
         alert = None
 
-        # At c == 18 (middle of underwater inspection), geolocate and save Posidonia detection
-        if c == 18:
+        # At c == 10 (underwater inspection), geolocate and save Posidonia detection
+        if c == 10:
             self.pos_seq += 1
             det_lat, det_lon = pixel_to_gps(
                 px=random.uniform(220, 292),

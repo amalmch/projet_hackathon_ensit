@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { memo, useEffect, useMemo, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import { BBOX, ORIGIN, alertRadiusMeters } from "../constants/geo.js";
 import { Download, Layers, MapPin, Navigation, PlusCircle, ShieldAlert } from "lucide-react";
@@ -52,7 +52,7 @@ function buildGridGeoJSON() {
   return { type: "FeatureCollection", features };
 }
 
-export default function PosidoniaMapView({
+function PosidoniaMapView({
   telemetry,
   trail,
   alerts,
@@ -695,3 +695,5 @@ export default function PosidoniaMapView({
     </div>
   );
 }
+
+export default memo(PosidoniaMapView);

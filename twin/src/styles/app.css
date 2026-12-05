@@ -213,12 +213,11 @@ body,
 }
 
 .hud-card {
-  background: var(--bg-panel);
-  backdrop-filter: blur(10px);
+  background: rgba(9, 23, 32, 0.94);
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 12px 14px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
 }
 
 .hud-title {
@@ -457,8 +456,7 @@ body,
   bottom: 16px;
   left: 16px;
   z-index: 10;
-  background: var(--bg-panel);
-  backdrop-filter: blur(10px);
+  background: rgba(9, 23, 32, 0.94);
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 10px 12px;

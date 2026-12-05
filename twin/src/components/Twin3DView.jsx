@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { memo, useEffect, useRef, useState } from "react";
 import {
   ArcRotateCamera,
   Color3,
@@ -67,7 +67,7 @@ function buildCirclePoints(cx, y, cz, radius, segments = 64) {
   return pts;
 }
 
-export default function Twin3DView({
+function Twin3DView({
   telemetry,
   trail,
   alerts,
@@ -97,6 +97,7 @@ export default function Twin3DView({
   const missionsGroupRef = useRef(null);
   const plantClustersRef = useRef([]);
   const plantMaterialsRef = useRef(null);
+  const trailPointsRef = useRef([]);
 
   const [terrainReady, setTerrainReady] = useState(false);
   const [followDrone, setFollowDrone] = useState(true);
@@ -139,6 +140,7 @@ export default function Twin3DView({
       powerPreference: "high-performance",
       disableWebGL2Support: false,
     });
+    engine.setHardwareScalingLevel(1.25);
 
     const scene = new Scene(engine);
     sceneRef.current = scene;
@@ -203,7 +205,7 @@ export default function Twin3DView({
     waterMesh.position.y = TERRAIN_CONFIG.seaLevelY;
     waterMesh.freezeWorldMatrix();
 
-    const waterMat = new WaterMaterial("waterMat", scene, new Vector3(512, 512));
+    const waterMat = new WaterMaterial("waterMat", scene, new Vector2(256, 256));
     waterMat.bumpTexture = new Texture("/assets/waterbump.png", scene);
     waterMat.windForce = -5.2;
     waterMat.waveHeight = 0.65;
@@ -228,6 +230,7 @@ export default function Twin3DView({
     );
     causticsPlane.position.y = -4.0;
     causticsPlane.isPickable = false;
+    causticsPlane.isVisible = false;
     causticsPlane.freezeWorldMatrix();
 
     const causticsTex = new Texture("/assets/caustics.png", scene);
@@ -333,9 +336,10 @@ export default function Twin3DView({
     const pipeline = new DefaultRenderingPipeline("defaultPipeline", true, scene, [camera]);
     pipeline.fxaaEnabled = true;
     pipeline.bloomEnabled = true;
-    pipeline.bloomThreshold = 0.70;
-    pipeline.bloomWeight = 0.35;
-    pipeline.bloomKernel = 48;
+    pipeline.bloomThreshold = 0.72;
+    pipeline.bloomWeight = 0.28;
+    pipeline.bloomKernel = 24;
+    pipeline.bloomScale = 0.35;
     pipeline.imageProcessingEnabled = true;
     pipeline.imageProcessing.toneMappingEnabled = true;
     pipeline.imageProcessing.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
@@ -474,24 +478,25 @@ export default function Twin3DView({
     let frameCounter = 0;
     let lastTick = performance.now();
     let lastUwState = false;
+    let lastReportedFps = 60;
 
     engine.runRenderLoop(() => {
-      const timeSec = performance.now() * 0.001;
-
-      causticsTex.uOffset += 0.00035;
-      causticsTex.vOffset += 0.00022;
+      if (causticsPlane.isVisible) {
+        causticsTex.uOffset += 0.00035;
+        causticsTex.vOffset += 0.00022;
+      }
 
       if (droneRootRef.current) {
         droneRootRef.current.position = Vector3.Lerp(
           droneRootRef.current.position,
           droneTargetPosRef.current,
-          0.16
+          0.18
         );
       }
 
       if (followDroneRef.current && droneRootRef.current) {
         const pos = droneRootRef.current.position;
-        camera.target = Vector3.Lerp(camera.target, pos, 0.12);
+        camera.target = Vector3.Lerp(camera.target, pos, 0.14);
 
         const zone = pos.y < 0 ? "underwater" : "aerial";
         if (zone !== prevDroneZoneRef.current) {
@@ -510,37 +515,28 @@ export default function Twin3DView({
       if (camUnderwater !== lastUwState) {
         lastUwState = camUnderwater;
         setIsUnderwaterView(camUnderwater);
+        causticsPlane.isVisible = camUnderwater;
         if (camUnderwater) {
           scene.fogDensity = 0.00020;
           scene.fogColor = new Color3(0.02, 0.19, 0.27);
           scene.clearColor = new Color4(0.02, 0.15, 0.22, 1.0);
-          causticsMat.alpha = 0.24;
+          causticsMat.alpha = 0.22;
         } else {
           scene.fogDensity = LOOK_CONFIG.fogDensity;
           scene.fogColor = new Color3(0.10, 0.20, 0.28);
           scene.clearColor = new Color4(0.05, 0.12, 0.18, 1.0);
-          causticsMat.alpha = 0.12;
         }
-        if (godRaysGroupRef.current) {
-          godRaysGroupRef.current.position.set(dp.x, 0, dp.z);
-        }
-        if (marineSnowRef.current) {
-          marineSnowRef.current.emitter = new Vector3(dp.x, dp.y, dp.z);
-        }
-      }
-
-      const clusters = plantClustersRef.current;
-      for (let i = 0; i < clusters.length; i++) {
-        const c = clusters[i];
-        c.rotation.z = Math.sin(timeSec * 1.6 + i * 0.9) * 0.07;
-        c.rotation.x = Math.cos(timeSec * 1.2 + i * 0.7) * 0.04;
       }
 
       scene.render();
       frameCounter += 1;
       const now = performance.now();
       if (now - lastTick >= 1000) {
-        setFps(Math.round((frameCounter * 1000) / (now - lastTick)));
+        const nextFps = Math.round((frameCounter * 1000) / (now - lastTick));
+        if (Math.abs(nextFps - lastReportedFps) >= 2) {
+          lastReportedFps = nextFps;
+          setFps(nextFps);
+        }
         frameCounter = 0;
         lastTick = now;
       }
@@ -654,25 +650,28 @@ export default function Twin3DView({
       sprayParticlesRef.current.emitRate = spraying ? 75 : 0;
     }
 
-    if (trail.length >= 2) {
-      const pts = trail.slice(-DRONE_CONFIG.trailMaxPoints).map((p) => {
-        const s = gpsToScene(p.lat, p.lon, p.alt_m);
-        let py = s.y;
-        if (terrainRef.current) {
-          const gy = terrainRef.current.getHeightAtCoordinates(s.x, s.z);
-          if (typeof gy === "number" && Number.isFinite(gy)) {
-            py = Math.max(s.y, gy + 22);
-          }
+    if (trail.length === 0) {
+      trailPointsRef.current = [];
+    } else {
+      const nextVec = new Vector3(pos.x, safeY, pos.z);
+      const pts = trailPointsRef.current;
+      const prev = pts[pts.length - 1];
+      if (!prev || Vector3.DistanceSquared(prev, nextVec) > 4) {
+        pts.push(nextVec);
+        if (pts.length > DRONE_CONFIG.trailMaxPoints) {
+          pts.shift();
         }
-        return new Vector3(s.x, py, s.z);
-      });
-
-      if (trailMeshRef.current) {
-        trailMeshRef.current.dispose();
       }
-      const line = MeshBuilder.CreateLines("droneTrail", { points: pts }, scene);
-      line.color = new Color3(0.22, 0.88, 0.72);
-      trailMeshRef.current = line;
+
+      if (pts.length >= 2) {
+        if (trailMeshRef.current) {
+          trailMeshRef.current.dispose();
+        }
+        const line = MeshBuilder.CreateLines("droneTrail", { points: pts }, scene);
+        line.color = new Color3(0.22, 0.88, 0.72);
+        line.isPickable = false;
+        trailMeshRef.current = line;
+      }
     }
   }, [telemetry, trail, terrainReady]);
 
@@ -726,9 +725,15 @@ export default function Twin3DView({
 
     if (!showPosidoniaBeacons) return;
 
-    const newClusters = [];
+    const healthyLeaves = [];
+    const infectedLeaves = [];
+    const disinfectedLeaves = [];
+    const rhizomeMeshes = [];
+    const deadMeshes = [];
+    const hazeMeshes = [];
+    const beaconMeshes = [];
 
-    posidoniaSites.forEach((site, idx) => {
+    posidoniaSites.slice(0, 80).forEach((site, idx) => {
       const pos = gpsToScene(site.lat, site.lon, 0);
       const ringColor = POSIDONIA_RING_COLORS[site.status] || POSIDONIA_RING_COLORS.healthy;
       const radiusM = alertRadiusMeters(site.surf_ha || 1.0);
@@ -741,100 +746,111 @@ export default function Twin3DView({
         }
       }
 
-      const siteNode = new TransformNode(`posSite_${site.id}_${idx}`, scene);
-      siteNode.position.set(pos.x, seabedY, pos.z);
-      siteNode.parent = group;
-
-      // Seabed rhizome matte base disc
       const baseDisc = MeshBuilder.CreateDisc(
-        `rhizomeDisc_${site.id}_${idx}`,
-        { radius: 42, tessellation: 18 },
+        `rhizomeDisc_${idx}`,
+        { radius: 42, tessellation: 14 },
         scene
       );
       baseDisc.rotation.x = Math.PI / 2;
-      baseDisc.position.y = 1.5;
-      baseDisc.material = site.status === "dead_matte" ? mats.dead_matte : mats.rhizome;
-      baseDisc.parent = siteNode;
+      baseDisc.position.set(pos.x, seabedY + 1.5, pos.z);
+      if (site.status === "dead_matte") deadMeshes.push(baseDisc);
+      else rhizomeMeshes.push(baseDisc);
 
       if (site.status !== "dead_matte") {
-        const leafMat =
+        const targetArr =
           site.status === "infected"
-            ? mats.infected
+            ? infectedLeaves
             : site.status === "disinfected"
-            ? mats.disinfected
-            : mats.healthy;
+            ? disinfectedLeaves
+            : healthyLeaves;
 
         const tuftOffsets = [
           [0, 0],
-          [22, 16],
-          [-20, 14],
-          [16, -22],
-          [-22, -16],
-          [32, -4],
-          [-6, 30],
+          [20, 15],
+          [-18, 14],
+          [14, -20],
+          [-20, -14],
         ];
+        const h = site.status === "infected" ? 26 : 34;
 
         tuftOffsets.forEach(([ox, oz], tIdx) => {
-          const tuftRoot = new TransformNode(`tuft_${site.id}_${idx}_${tIdx}`, scene);
-          tuftRoot.position.set(ox, 0, oz);
-          tuftRoot.parent = siteNode;
-          newClusters.push(tuftRoot);
-
-          // Crossed RGBA Posidonia leaf planes per tuft
-          for (let p = 0; p < 3; p++) {
-            const h = site.status === "infected" ? 26 : 34;
+          for (let p = 0; p < 2; p++) {
             const plane = MeshBuilder.CreatePlane(
-              `leafPlane_${site.id}_${tIdx}_${p}`,
+              `leaf_${idx}_${tIdx}_${p}`,
               { width: 22, height: h },
               scene
             );
-            plane.position.y = h * 0.45;
-            plane.rotation.y = (p * Math.PI) / 3 + tIdx * 0.4;
-            plane.rotation.z = 0.06 * (p - 1);
-            plane.material = leafMat;
-            plane.parent = tuftRoot;
+            plane.position.set(pos.x + ox, seabedY + h * 0.45, pos.z + oz);
+            plane.rotation.y = (p * Math.PI) / 2 + tIdx * 0.45;
+            plane.rotation.z = 0.05 * (p === 0 ? 1 : -1);
+            targetArr.push(plane);
           }
         });
       }
 
-      // Infected plants get a translucent toxic algal / phosphate stress haze
       if (site.status === "infected") {
         const haze = MeshBuilder.CreateSphere(
-          `infectedHaze_${site.id}_${idx}`,
-          { diameter: 76, segments: 12 },
+          `infectedHaze_${idx}`,
+          { diameter: 74, segments: 8 },
           scene
         );
-        haze.position.set(0, 16, 0);
+        haze.position.set(pos.x, seabedY + 16, pos.z);
         haze.scaling.set(1.3, 0.55, 1.3);
-        const hazeMat = new StandardMaterial(`hazeMat_${site.id}_${idx}`, scene);
-        hazeMat.diffuseColor = new Color3(0.96, 0.25, 0.35);
-        hazeMat.emissiveColor = new Color3(0.45, 0.08, 0.12);
-        hazeMat.alpha = 0.24;
-        haze.material = hazeMat;
-        haze.parent = siteNode;
+        hazeMeshes.push(haze);
       }
 
-      // Subtle vertical marker + perimeter ring
       const beacon = MeshBuilder.CreateCylinder(
-        `posBeacon_${site.id}_${idx}`,
-        { height: Math.max(38, Math.abs(seabedY) + 24), diameterTop: 4, diameterBottom: 12, tessellation: 10 },
+        `posBeacon_${idx}`,
+        { height: Math.max(38, Math.abs(seabedY) + 24), diameterTop: 4, diameterBottom: 12, tessellation: 8 },
         scene
       );
       beacon.position.set(pos.x, seabedY / 2 + 10, pos.z);
-      const bMat = new StandardMaterial(`posBeaconMat_${site.id}_${idx}`, scene);
+      const bMat = new StandardMaterial(`posBeaconMat_${idx}`, scene);
       bMat.diffuseColor = ringColor;
       bMat.emissiveColor = ringColor.scale(0.5);
-      bMat.alpha = 0.38;
+      bMat.alpha = 0.36;
+      bMat.freeze();
       beacon.material = bMat;
+      beacon.freezeWorldMatrix();
       beacon.parent = group;
+      beaconMeshes.push(beacon);
 
-      const ringPts = buildCirclePoints(pos.x, seabedY + 3, pos.z, radiusM, 40);
-      const ring = MeshBuilder.CreateLines(`posRing_${site.id}_${idx}`, { points: ringPts }, scene);
+      const ringPts = buildCirclePoints(pos.x, seabedY + 3, pos.z, radiusM, 32);
+      const ring = MeshBuilder.CreateLines(`posRing_${idx}`, { points: ringPts }, scene);
       ring.color = ringColor;
+      ring.isPickable = false;
+      ring.freezeWorldMatrix();
       ring.parent = group;
     });
 
-    plantClustersRef.current = newClusters;
+    const mergeGroup = (meshes, mat, name) => {
+      if (meshes.length === 0) return;
+      const merged = Mesh.MergeMeshes(meshes, true, true, undefined, false, false);
+      if (merged) {
+        merged.name = name;
+        merged.material = mat;
+        merged.isPickable = false;
+        merged.freezeWorldMatrix();
+        merged.parent = group;
+      }
+    };
+
+    mergeGroup(healthyLeaves, mats.healthy, "mergedHealthyLeaves");
+    mergeGroup(infectedLeaves, mats.infected, "mergedInfectedLeaves");
+    mergeGroup(disinfectedLeaves, mats.disinfected, "mergedDisinfectedLeaves");
+    mergeGroup(rhizomeMeshes, mats.rhizome, "mergedRhizomes");
+    mergeGroup(deadMeshes, mats.dead_matte, "mergedDeadMattes");
+
+    if (hazeMeshes.length > 0) {
+      const hazeMat = new StandardMaterial("sharedInfectedHazeMat", scene);
+      hazeMat.diffuseColor = new Color3(0.96, 0.25, 0.35);
+      hazeMat.emissiveColor = new Color3(0.45, 0.08, 0.12);
+      hazeMat.alpha = 0.24;
+      hazeMat.freeze();
+      mergeGroup(hazeMeshes, hazeMat, "mergedInfectedHazes");
+    }
+
+    plantClustersRef.current = [];
   }, [posidoniaSites, showPosidoniaBeacons, terrainReady]);
 
   // Render Disinfection Mission Polygons in 3D
@@ -1068,3 +1084,5 @@ export default function Twin3DView({
     </div>
   );
 }
+
+export default memo(Twin3DView);
