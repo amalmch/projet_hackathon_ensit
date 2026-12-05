@@ -80,6 +80,21 @@ function PosidoniaMapView({
   const pinModeRef = useRef(false);
   const flyModeRef = useRef(false);
   const newPinStatusRef = useRef("infected");
+  const callbacksRef = useRef({
+    onSavePosidonia,
+    onManualMoveDrone,
+    onFocusIn3D,
+    onSelectSiteForMission,
+  });
+
+  useEffect(() => {
+    callbacksRef.current = {
+      onSavePosidonia,
+      onManualMoveDrone,
+      onFocusIn3D,
+      onSelectSiteForMission,
+    };
+  }, [onSavePosidonia, onManualMoveDrone, onFocusIn3D, onSelectSiteForMission]);
 
   useEffect(() => {
     setToolsOpen(!compact);
@@ -303,10 +318,11 @@ function PosidoniaMapView({
     mapRef.current = map;
 
     map.on("click", (e) => {
-      if (flyModeRef.current && onManualMoveDrone) {
+      const cb = callbacksRef.current;
+      if (flyModeRef.current && cb.onManualMoveDrone) {
         const lat = Number(e.lngLat.lat.toFixed(6));
         const lon = Number(e.lngLat.lng.toFixed(6));
-        onManualMoveDrone({
+        cb.onManualMoveDrone({
           lat,
           lon,
           alt_m: -42,
@@ -316,11 +332,11 @@ function PosidoniaMapView({
         return;
       }
 
-      if (pinModeRef.current) {
+      if (pinModeRef.current && cb.onSavePosidonia) {
         const lat = Number(e.lngLat.lat.toFixed(6));
         const lon = Number(e.lngLat.lng.toFixed(6));
         const st = newPinStatusRef.current;
-        onSavePosidonia({
+        cb.onSavePosidonia({
           name: `Point Manuel (${st})`,
           status: st,
           lat,
@@ -343,8 +359,8 @@ function PosidoniaMapView({
         const props = features[0].properties;
         const lat = Number(props.lat);
         const lon = Number(props.lon);
-        if (onSelectSiteForMission) {
-          onSelectSiteForMission({ ...props, lat, lon });
+        if (cb.onSelectSiteForMission) {
+          cb.onSelectSiteForMission({ ...props, lat, lon });
         }
         if (popupRef.current) popupRef.current.remove();
 
@@ -373,12 +389,12 @@ function PosidoniaMapView({
           wrap.appendChild(cause);
         }
 
-        if (onFocusIn3D) {
+        if (cb.onFocusIn3D) {
           const btn3d = document.createElement("button");
           btn3d.className = "btn btn-primary sm";
           btn3d.style.width = "100%";
           btn3d.textContent = "Voir dans le Jumeau 3D";
-          btn3d.onclick = () => onFocusIn3D({ lat, lon });
+          btn3d.onclick = () => cb.onFocusIn3D({ lat, lon });
           wrap.appendChild(btn3d);
         }
 
@@ -390,21 +406,35 @@ function PosidoniaMapView({
     });
 
     map.on("mouseenter", "posidonia-points-circle", () => {
-      if (!pinModeRef.current) map.getCanvas().style.cursor = "pointer";
+      if (!pinModeRef.current && !flyModeRef.current) map.getCanvas().style.cursor = "pointer";
     });
     map.on("mouseleave", "posidonia-points-circle", () => {
-      map.getCanvas().style.cursor = pinModeRef.current ? "crosshair" : "";
+      map.getCanvas().style.cursor = pinModeRef.current || flyModeRef.current ? "crosshair" : "";
     });
 
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => map.resize()) : null;
+    let rafId = 0;
+    const scheduleResize = () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        if (mapRef.current && container.clientWidth > 0 && container.clientHeight > 0) {
+          mapRef.current.resize();
+        }
+      });
+    };
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(scheduleResize) : null;
     if (ro) ro.observe(container);
 
     return () => {
+      if (rafId) cancelAnimationFrame(rafId);
       if (ro) ro.disconnect();
+      if (popupRef.current) {
+        popupRef.current.remove();
+        popupRef.current = null;
+      }
       map.remove();
       mapRef.current = null;
     };
-  }, [onSavePosidonia, onManualMoveDrone, onFocusIn3D, onSelectSiteForMission]);
+  }, []);
 
   // Update cursor when pinMode or flyMode toggles
   useEffect(() => {
@@ -427,17 +457,24 @@ function PosidoniaMapView({
   // Toggle seabed mask layer visibility
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !map.isStyleLoaded()) return;
-    if (map.getLayer("seabed-mask-layer")) {
+    if (!map) return;
+    const apply = () => {
+      if (!map.getLayer("seabed-mask-layer")) return false;
       map.setLayoutProperty("seabed-mask-layer", "visibility", showMask ? "visible" : "none");
+      return true;
+    };
+    if (!apply()) {
+      map.once("load", apply);
+      return () => map.off("load", apply);
     }
   }, [showMask]);
 
   // Switch between Esri Satellite and OpenStreetMap basemap
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !map.isStyleLoaded()) return;
-    if (map.getLayer("satellite-basemap") && map.getLayer("osm-basemap")) {
+    if (!map) return;
+    const apply = () => {
+      if (!map.getLayer("satellite-basemap") || !map.getLayer("osm-basemap")) return false;
       map.setLayoutProperty(
         "satellite-basemap",
         "visibility",
@@ -448,6 +485,11 @@ function PosidoniaMapView({
         "visibility",
         basemap === "osm" ? "visible" : "none"
       );
+      return true;
+    };
+    if (!apply()) {
+      map.once("load", apply);
+      return () => map.off("load", apply);
     }
   }, [basemap]);
 
@@ -458,7 +500,7 @@ function PosidoniaMapView({
     const apply = () => {
       const ptsSrc = map.getSource("posidoniaPoints");
       const zonesSrc = map.getSource("posidoniaZones");
-      if (!ptsSrc || !zonesSrc) return;
+      if (!ptsSrc || !zonesSrc) return false;
 
       ptsSrc.setData({
         type: "FeatureCollection",
@@ -486,10 +528,13 @@ function PosidoniaMapView({
           },
         })),
       });
+      return true;
     };
 
-    if (map.isStyleLoaded()) apply();
-    else map.once("load", apply);
+    if (!apply()) {
+      map.once("load", apply);
+      return () => map.off("load", apply);
+    }
   }, [filteredSites]);
 
   // Sync Alerts & Disinfection Mission Polygons
@@ -499,6 +544,7 @@ function PosidoniaMapView({
     const apply = () => {
       const alertSrc = map.getSource("alertZones");
       const missionSrc = map.getSource("missionPolygons");
+      if (!alertSrc && !missionSrc) return false;
       if (alertSrc) {
         alertSrc.setData({
           type: "FeatureCollection",
@@ -539,10 +585,13 @@ function PosidoniaMapView({
             }),
         });
       }
+      return true;
     };
 
-    if (map.isStyleLoaded()) apply();
-    else map.once("load", apply);
+    if (!apply()) {
+      map.once("load", apply);
+      return () => map.off("load", apply);
+    }
   }, [alerts, missions]);
 
   // Sync Drone & 600-point Trail
@@ -552,6 +601,7 @@ function PosidoniaMapView({
     const apply = () => {
       const trailSrc = map.getSource("droneTrail");
       const ptSrc = map.getSource("dronePoint");
+      if (!trailSrc && !ptSrc) return false;
       if (trailSrc && trail.length >= 2) {
         trailSrc.setData({
           type: "FeatureCollection",
@@ -582,10 +632,13 @@ function PosidoniaMapView({
           ],
         });
       }
+      return true;
     };
 
-    if (map.isStyleLoaded()) apply();
-    else map.once("load", apply);
+    if (!apply()) {
+      map.once("load", apply);
+      return () => map.off("load", apply);
+    }
   }, [telemetry, trail]);
 
   const handleSaveUnderDrone = () => {

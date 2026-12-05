@@ -37,6 +37,19 @@ const INITIAL_TELEMETRY = {
   },
 };
 
+function LiveClock() {
+  const [clock, setClock] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setClock(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <span className="chip">
+      {clock.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+    </span>
+  );
+}
+
 export default function App() {
   // Two primary screens ("3d" | "map") plus optional "split" comparison mode
   const [screen, setScreen] = useState("split");
@@ -52,7 +65,6 @@ export default function App() {
   const [missionError, setMissionError] = useState("");
   const [demoRunning, setDemoRunning] = useState(false);
   const [sideTab, setSideTab] = useState("posidonia");
-  const [clock, setClock] = useState(() => new Date());
 
   // Active coastal geolocation key: automatically scans & saves Posidonia GPS coords
   const [autoGeolocate, setAutoGeolocate] = useState(true);
@@ -70,11 +82,6 @@ export default function App() {
   useEffect(() => {
     telemetryRef.current = telemetry;
   }, [telemetry]);
-
-  useEffect(() => {
-    const t = setInterval(() => setClock(new Date()), 1000);
-    return () => clearInterval(t);
-  }, []);
 
   const kpi = useMemo(() => {
     const c = { healthy: 0, bad: 0, done: 0 };
@@ -399,6 +406,19 @@ export default function App() {
     }
   }, []);
 
+  const handleToggleAutoGeolocate = useCallback(() => {
+    setAutoGeolocate((v) => !v);
+  }, []);
+
+  const handleFocusLocation = useCallback((loc) => {
+    setFocusTarget({ ...loc, _ts: Date.now() });
+  }, []);
+
+  const handleFocusIn3D = useCallback((loc) => {
+    setFocusTarget({ ...loc, _ts: Date.now() });
+    setScreen((prev) => (prev === "split" ? "split" : "3d"));
+  }, []);
+
   const handleCompleteMission = useCallback(
     async (missionId) => {
       try {
@@ -506,9 +526,7 @@ export default function App() {
             <i />
             {wsConnected ? "Flux temps réel connecté" : "En attente du serveur"}
           </span>
-          <span className="chip">
-            {clock.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
-          </span>
+          <LiveClock />
         </div>
       </header>
 
@@ -536,11 +554,8 @@ export default function App() {
                     posidoniaSites={posidoniaSites}
                     missions={missions}
                     onSavePosidonia={handleSavePosidonia}
-                    onSelectSiteForMission={(site) => setSelectedAlert(site)}
-                    onFocusIn3D={(loc) => {
-                      setFocusTarget({ ...loc, _ts: Date.now() });
-                      setScreen(screen === "split" ? "split" : "3d");
-                    }}
+                    onSelectSiteForMission={setSelectedAlert}
+                    onFocusIn3D={handleFocusIn3D}
                     onManualMoveDrone={handleManualMoveDrone}
                     onTriggerGeolocate={handleTriggerGeolocate}
                     focusTarget={focusTarget}
@@ -580,7 +595,7 @@ export default function App() {
                     focusTarget={focusTarget}
                     wsConnected={wsConnected}
                     autoGeolocate={autoGeolocate}
-                    onToggleAutoGeolocate={() => setAutoGeolocate((v) => !v)}
+                    onToggleAutoGeolocate={handleToggleAutoGeolocate}
                     onTriggerGeolocate={handleTriggerGeolocate}
                     onManualMoveDrone={handleManualMoveDrone}
                     lastGeolocEvent={lastGeolocEvent}
@@ -661,7 +676,7 @@ export default function App() {
           missions={missions}
           selectedAlert={selectedAlert}
           onSelectAlert={setSelectedAlert}
-          onFocusLocation={(loc) => setFocusTarget({ ...loc, _ts: Date.now() })}
+          onFocusLocation={handleFocusLocation}
           onUpdatePosidoniaStatus={handleUpdatePosidoniaStatus}
           onDeletePosidonia={handleDeletePosidonia}
           onResetPosidonia={handleResetPosidonia}
