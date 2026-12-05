@@ -83,45 +83,37 @@ class DroneMissionSimulator:
         t_lat, t_lon, t_status, t_name, t_cause, t_notes = self.TARGETS[target_idx]
         c = self.step % cycle_len
 
-        # Continuous 18-step cycle: fly in sky from previous target -> dive -> inspect -> disinfect
+        # Continuous 18-step underwater swimming cycle between Gabes seagrass meadows
         prev_idx = (target_idx - 1) % len(self.TARGETS)
-        p_lat = ORIGIN_LAT if self.step < cycle_len else self.TARGETS[prev_idx][0]
-        p_lon = ORIGIN_LON if self.step < cycle_len else self.TARGETS[prev_idx][1]
+        p_lat = self.TARGETS[prev_idx][0] if self.step >= cycle_len else 33.9140
+        p_lon = self.TARGETS[prev_idx][1] if self.step >= cycle_len else 10.1240
 
         if c < 6:
             frac = c / 5.0
             lat = p_lat + (t_lat - p_lat) * frac
             lon = p_lon + (t_lon - p_lon) * frac
-            alt_m = 45.0 + 42.0 * math.sin(frac * math.pi * 0.8) - 25.0 * frac
-            phase = "Surveillance Aerienne"
-            spraying = False
-        elif c < 9:
-            frac = (c - 6) / 2.0
-            angle = frac * 0.7
-            lat = t_lat + 0.0004 * math.sin(angle)
-            lon = t_lon + 0.0005 * math.cos(angle)
-            alt_m = 20.0 - frac * 68.0  # +20m -> -48m (dives through y=0)
-            phase = "Plongee Sous-Marine"
+            alt_m = -28.0 - 10.0 * math.sin(frac * math.pi)
+            phase = "Nage sous-marine · Transit herbier"
             spraying = False
         elif c < 14:
-            frac = (c - 9) / 4.0
+            frac = (c - 6) / 7.0
             angle = frac * math.pi * 2.0
-            lat = t_lat + 0.0004 * math.sin(angle)
-            lon = t_lon + 0.0005 * math.cos(angle)
-            alt_m = -48.0 - 6.0 * math.sin(frac * math.pi)
-            phase = "Inspection Plantes (Sous l'eau)"
+            lat = t_lat + 0.00045 * math.sin(angle)
+            lon = t_lon + 0.00055 * math.cos(angle)
+            alt_m = -42.0 - 8.0 * math.sin(frac * math.pi)
+            phase = "Inspection Posidonia (Sous l'eau)"
             spraying = False
         else:
             frac = (c - 14) / 3.0
             lat = t_lat + 0.00035 * math.cos(frac * math.pi)
             lon = t_lon + 0.00035 * math.sin(frac * math.pi)
             if t_status == "infected":
-                alt_m = -20.0 + frac * 65.0
-                phase = "Epandage Remede (Zone Infectee)"
-                spraying = frac > 0.25
+                alt_m = -32.0 + 4.0 * math.sin(frac * math.pi)
+                phase = "Épandage ciblé sous-marin"
+                spraying = frac > 0.2
             else:
-                alt_m = -36.0 + frac * 81.0
-                phase = "Remontee (Herbier Sain Protege)"
+                alt_m = -30.0
+                phase = "Herbier sain protégé · Buse fermée"
                 spraying = False
 
         lat, lon = clamp_to_box(lat, lon)

@@ -294,7 +294,7 @@ function Twin3DView({
 }) {
   const canvasRef = useRef(null);
   const R = useRef({
-    uwMode: false,
+    uwMode: true,
     follow: true,
     zoom: 1,
     al: [],
@@ -308,12 +308,12 @@ function Twin3DView({
   const [terrainReady, setTerrainReady] = useState(false);
   const [follow, setFollow] = useState(true);
   const [fps, setFps] = useState(60);
-  const [uw, setUw] = useState(false);
+  const [uw, setUw] = useState(true);
   const [showMeadows, setShowMeadows] = useState(true);
   const [showScan, setShowScan] = useState(true);
   const [cover, setCover] = useState(null);
   const [geo, setGeo] = useState([]);
-  const [uwMode, setUwMode] = useState(false);
+  const [uwMode, setUwMode] = useState(true);
   const [sensors, setSensors] = useState(null);
   const [dets, setDets] = useState([]);
   const [log, setLog] = useState([]);
@@ -360,7 +360,8 @@ function Twin3DView({
     scene.fogMode = Scene.FOGMODE_EXP2;
     scene.shadowsEnabled = false;
 
-    const camera = new ArcRotateCamera("cam", -PI / 3, 1.12, 340, new Vector3(0, 60, 0), scene);
+    const initP = gct();
+    const camera = new ArcRotateCamera("cam", -PI / 3, 1.42, 130, new Vector3(initP.x, -35, initP.z), scene);
     camera.attachControl(canvas, true);
     camera.minZ = 2;
     camera.maxZ = 60000;
@@ -582,10 +583,10 @@ function Twin3DView({
     // Drone: user's GLB if it is a detailed model, otherwise procedural quadcopter
     const root = new TransformNode("droneRoot", scene);
     root.scaling.setAll(DRONE_CONFIG.scale);
-    root.position.set(0, 60, 0);
+    root.position.set(initP.x, -35, initP.z);
     R.wm = wm;
     R.drone = root;
-    R.target = new Vector3(0, 60, 0);
+    R.target = new Vector3(initP.x, -35, initP.z);
     R.rotors = [];
     const buildProcedural = () => {
       const dark = new StandardMaterial("dk", scene);
@@ -874,8 +875,8 @@ function Twin3DView({
       M1 = new Matrix();
     let frames = 0,
       lastTick = performance.now(),
-      uwK = 0,
-      prevY = 60,
+      uwK = 1,
+      prevY = -35,
       senseAcc = 0,
       clock = 0;
     const aeroFog = new Color3(0.62, 0.74, 0.82),
@@ -1236,7 +1237,7 @@ function Twin3DView({
   useEffect(() => {
     const scene = R.scene;
     if (!scene || trail.length < 2) return;
-    const raw = trail.slice(-DRONE_CONFIG.trailMaxPoints);
+    const raw = trail.slice(-120);
     const pts = [];
     for (let i = 0; i < raw.length; i++) {
       const p = raw[i];
@@ -1618,7 +1619,7 @@ function Twin3DView({
   const label =
     phase ||
     d?.phase ||
-    (d?.spraying ? "Épandage ciblé" : d && d.alt_m < 0 ? "Plongée · inspection Posidonia" : "Surveillance aérienne");
+    (d?.spraying ? "Épandage ciblé" : "Nage sous-marine · inspection Posidonia");
   const [tl, tc] = sensors ? tempLevel(sensors.temp_c) : ["—", "#8fb0be"];
   const warn = sensors
     ? [
@@ -1755,7 +1756,7 @@ function Twin3DView({
             )}
           </div>
           <div className="muted-line" style={{ fontSize: 10, marginTop: 6 }}>
-            WASD/Flèches : voler · Q/E : plonger/monter · G : sauver GPS · Shift+Clic : aller sur la côte
+            WASD/Flèches : nager · Q/E : profondeur · G : sauver GPS · Shift+Clic : aller sur la côte
           </div>
           {lastGeolocEvent && (
             <div className="coords-line" style={{ fontSize: 11, marginTop: 5 }}>

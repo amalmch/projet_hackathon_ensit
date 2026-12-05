@@ -7,11 +7,11 @@ import { Box, Columns2, Map as MapIcon, MapPin, Play, Square } from "lucide-reac
 
 const INITIAL_TELEMETRY = {
   drone: {
-    lat: ORIGIN.lat,
-    lon: ORIGIN.lon,
-    alt_m: 60,
+    lat: 33.914,
+    lon: 10.124,
+    alt_m: -35,
     cap_deg: 42,
-    vitesse_ms: 8,
+    vitesse_ms: 4.5,
   },
   perf: {
     latence_ms: 0,

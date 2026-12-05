@@ -124,8 +124,8 @@ def test_drone_dive_cycle_and_demo_endpoints():
         if tick["posidonia"]:
             detections.append(tick["posidonia"])
 
-    assert max(alts) > 20.0  # Aerial flight in sky
-    assert min(alts) < -30.0  # Underwater dive to inspect Posidonia plants
+    assert max(alts) < 0.0  # Swims continuously underwater
+    assert min(alts) < -30.0  # Inspects Posidonia meadows near seabed
     assert len(detections) >= 1
 
     with TestClient(app) as client:
