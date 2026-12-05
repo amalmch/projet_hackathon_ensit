@@ -101,6 +101,8 @@ const hash = (id) => {
   return h;
 };
 const frac = (v) => v - Math.floor(v);
+/* deterministic pseudo-random in [0,1) from two numbers */
+const rnd = (a, b = 0) => frac(Math.sin(a * 127.1 + b * 311.7) * 43758.5453);
 const speciesOf = (s) => {
   const t = String(s.species || "").toLowerCase();
   if (/cymo/.test(t)) return "cymodocee";
@@ -134,45 +136,66 @@ const tempLevel = (t) =>
   t >= 30
     ? ["Critique", "#ef4444"]
     : t >= 28
-    ? ["Stress thermique", "#f97316"]
-    : t >= 26
-    ? ["Attention", "#f59e0b"]
-    : ["Tolérable", "#34d399"];
+      ? ["Stress thermique", "#f97316"]
+      : t >= 26
+        ? ["Attention", "#f59e0b"]
+        : ["Tolérable", "#34d399"];
 
-/* ---------- Seagrass blade shader: thin-instanced, swaying, fogged ---------- */
+/* ---------- Seagrass / kelp shader: thin-instanced, swaying, fogged ----------
+   vertex colour: rgb = per-vertex tint, a = "float bladder" flag (yellow gas bladders on kelp) */
 Effect.ShadersStore.bladeVertexShader = `precision highp float;
-attribute vec3 position; attribute vec2 uv; attribute vec4 instanceColor;
+attribute vec3 position; attribute vec2 uv; attribute vec4 color; attribute vec4 instanceColor;
 attribute vec4 world0; attribute vec4 world1; attribute vec4 world2; attribute vec4 world3;
-uniform mat4 viewProjection; uniform mat4 view; uniform float time;
-varying vec2 vUv; varying vec4 vCol; varying float vDist;
+uniform mat4 viewProjection; uniform mat4 view; uniform float time; uniform float sway;
+varying vec2 vUv; varying vec4 vCol; varying float vDist; varying float vFlag;
 void main(){
   mat4 w = mat4(world0, world1, world2, world3);
   vec3 p = position; float k = uv.y * uv.y;
   vec4 o = w * vec4(0.,0.,0.,1.); float ph = o.x*0.05 + o.z*0.043;
-  p.z += k*(0.42 + 0.12*sin(time*1.3+ph));
+  p.z += k*sway*(1.0 + 0.28*sin(time*1.3+ph));
+  p.x += k*sway*0.35*sin(time*0.9+ph*1.7);
   vec4 wp = w * vec4(p,1.);
-  vDist = length((view*wp).xyz); vUv = uv; vCol = instanceColor;
+  vDist = length((view*wp).xyz); vUv = uv;
+  vCol = instanceColor * vec4(color.rgb, 1.0); vFlag = color.a;
   gl_Position = viewProjection * wp;
 }`;
 Effect.ShadersStore.bladeFragmentShader = `precision highp float;
-varying vec2 vUv; varying vec4 vCol; varying float vDist;
+varying vec2 vUv; varying vec4 vCol; varying float vDist; varying float vFlag;
 uniform vec3 fogColor; uniform float fogDensity;
 void main(){
   vec3 c = vCol.rgb * (0.3 + 0.95*vUv.y) * (0.92 + 0.08*sin(vUv.y*40.0)) + vec3(0.04,0.1,0.05)*smoothstep(0.7,1.0,vUv.y);
+  c = mix(c, vec3(0.97,0.84,0.16)*(0.6+0.7*vUv.y), vFlag);
   float f = clamp(1.0 - exp(-fogDensity*fogDensity*vDist*vDist), 0.0, 1.0);
   gl_FragColor = vec4(mix(c, fogColor, f), 1.0);
 }`;
+
+function makeBladeMat(name, scene, sway) {
+  const m = new ShaderMaterial(
+    name,
+    scene,
+    { vertex: "blade", fragment: "blade" },
+    {
+      attributes: ["position", "uv", "color", "instanceColor", "world0", "world1", "world2", "world3"],
+      uniforms: ["viewProjection", "view", "time", "fogColor", "fogDensity", "sway"],
+    }
+  );
+  m.backFaceCulling = false;
+  m.setFloat("sway", sway);
+  return m;
+}
 
 function makeBladeMesh(scene) {
   const N = 5,
     pos = [],
     uv = [],
+    col = [],
     idx = [];
   for (let i = 0; i <= N; i++) {
     const y = i / N,
       w = 0.5 * (1 - y * 0.8);
     pos.push(-w, y, 0, w, y, 0);
     uv.push(0, y, 1, y);
+    col.push(1, 1, 1, 0, 1, 1, 1, 0);
     if (i < N) {
       const a = i * 2;
       idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
@@ -182,9 +205,380 @@ function makeBladeMesh(scene) {
     vd = new VertexData();
   vd.positions = pos;
   vd.uvs = uv;
+  vd.colors = col;
   vd.indices = idx;
   vd.applyToMesh(m);
   m.alwaysSelectAsActiveMesh = true;
+  return m;
+}
+
+/* Giant-kelp style plant: thin stalk + alternating wavy leaves + yellow gas bladders (unit height = 1) */
+function makeKelpMesh(scene) {
+  const pos = [],
+    uv = [],
+    col = [],
+    idx = [];
+  const vtx = (x, y, z, u, c) => {
+    pos.push(x, y, z);
+    uv.push(u, y);
+    col.push(c[0], c[1], c[2], c[3]);
+    return pos.length / 3 - 1;
+  };
+  const STALK = [0.8, 0.68, 0.42, 0],
+    LEAF = [1, 1, 1, 0],
+    FLOAT = [1, 1, 1, 1];
+
+  // stalk: two crossed ribbons
+  for (let q = 0; q < 2; q++) {
+    const dx = q ? 0 : 1,
+      dz = q ? 1 : 0,
+      S = 8;
+    let prev = null;
+    for (let j = 0; j <= S; j++) {
+      const y = j / S,
+        w = 0.0065 * (1 - 0.45 * y);
+      const a = vtx(-dx * w, y, -dz * w, 0, STALK),
+        b = vtx(dx * w, y, dz * w, 1, STALK);
+      if (prev) idx.push(prev[0], prev[1], a, prev[1], b, a);
+      prev = [a, b];
+    }
+  }
+
+  // leaves + bladders
+  const NL = 16;
+  for (let i = 0; i < NL; i++) {
+    const y0 = 0.07 + i * 0.054,
+      a = i * 2.399 + 0.5;
+    const dx = cos(a),
+      dz = sin(a),
+      sx = -dz,
+      sz = dx;
+    const L = 0.15 * (1 - 0.3 * y0),
+      K = 4;
+    let prev = null;
+    for (let k = 0; k <= K; k++) {
+      const t = k / K;
+      const ruffle = 0.006 * sin(t * 8 + i);
+      const cx = dx * L * t + sx * ruffle,
+        cz = dz * L * t + sz * ruffle,
+        cy = y0 + 0.075 * t - 0.025 * t * t;
+      const hw = 0.022 * sin(PI * (0.1 + 0.82 * t)) * (1 - 0.25 * t);
+      const A = vtx(cx - sx * hw, cy, cz - sz * hw, 0, LEAF),
+        B = vtx(cx + sx * hw, cy, cz + sz * hw, 1, LEAF);
+      if (prev) idx.push(prev[0], prev[1], A, prev[1], B, A);
+      prev = [A, B];
+    }
+    const bx = dx * 0.012,
+      bz = dz * 0.012,
+      by = y0 + 0.008,
+      s = 0.014;
+    for (const [ux, uz] of [
+      [1, 0],
+      [0, 1],
+    ]) {
+      const p0 = vtx(bx - ux * s, by, bz - uz * s, 0, FLOAT),
+        p1 = vtx(bx, by + s * 1.4, bz, 1, FLOAT),
+        p2 = vtx(bx + ux * s, by, bz + uz * s, 1, FLOAT),
+        p3 = vtx(bx, by - s * 1.4, bz, 0, FLOAT);
+      idx.push(p0, p1, p2, p0, p2, p3);
+    }
+  }
+
+  const m = new Mesh("kelp", scene),
+    vd = new VertexData();
+  vd.positions = pos;
+  vd.uvs = uv;
+  vd.colors = col;
+  vd.indices = idx;
+  vd.applyToMesh(m);
+  m.alwaysSelectAsActiveMesh = true;
+  m.isPickable = false;
+  return m;
+}
+
+/* Posidonia oceanica tuft (like the infographic): a dense fan of broad strap leaves that arch outward,
+   with a pale yellow-green sheath at the base and a lighter central vein. Unit height ~1. */
+function makePosidoniaMesh(scene) {
+  const pos = [],
+    uv = [],
+    col = [],
+    idx = [];
+  const vtx = (x, y, z, u, c) => {
+    pos.push(x, y, z);
+    uv.push(u, y);
+    col.push(c[0], c[1], c[2], 0);
+    return pos.length / 3 - 1;
+  };
+  const NLEAF = 12,
+    SEG = 9;
+  for (let i = 0; i < NLEAF; i++) {
+    const a = i * 2.399 + 0.3,
+      dx = cos(a),
+      dz = sin(a),
+      sx = -dz,
+      sz = dx,
+      lean = 0.1 + 0.42 * rnd(i, 1),
+      Lh = 0.72 + 0.38 * rnd(i, 2),
+      curl = 0.5 + rnd(i, 3);
+    let prev = null;
+    for (let k = 0; k <= SEG; k++) {
+      const t = k / SEG,
+        y = t * Lh,
+        off = lean * Math.pow(t, 1.7) * Lh + 0.03,
+        wig = 0.01 * sin(t * 5 * curl + i * 1.7);
+      const cx = dx * off + sx * wig,
+        cz = dz * off + sz * wig;
+      const hw = 0.05 * (0.55 + 0.45 * min(1, t * 6)) * Math.sqrt(max(0.04, 1 - Math.pow(t, 6)));
+      const sheath = t < 0.14;
+      const edge = sheath ? [2.6, 1.5, 1.1] : [0.78, 0.95, 0.74];
+      const mid = sheath ? [2.9, 1.7, 1.3] : [1.25, 1.32, 0.95];
+      const L = vtx(cx - sx * hw, y, cz - sz * hw, 0, edge),
+        Mi = vtx(cx, y + 0.004, cz, 0.5, mid),
+        Rr = vtx(cx + sx * hw, y, cz + sz * hw, 1, edge);
+      if (prev) idx.push(prev[0], prev[1], L, prev[1], Mi, L, prev[1], prev[2], Mi, prev[2], Rr, Mi);
+      prev = [L, Mi, Rr];
+    }
+  }
+  const m = new Mesh("posidonia", scene),
+    vd = new VertexData();
+  vd.positions = pos;
+  vd.uvs = uv;
+  vd.colors = col;
+  vd.indices = idx;
+  vd.applyToMesh(m);
+  m.alwaysSelectAsActiveMesh = true;
+  m.isPickable = false;
+  m.isVisible = false;
+  return m;
+}
+
+/* Thick brown rhizome with dangling roots, length 1 along x (scale it uniformly) */
+function makeRhizomeMesh(scene) {
+  const cyl = MeshBuilder.CreateCylinder("rz", { height: 1, diameter: 0.22, tessellation: 10 }, scene);
+  cyl.rotation.z = PI / 2;
+  cyl.bakeCurrentTransformIntoVertices();
+  const parts = [cyl];
+  for (let i = 0; i < 12; i++) {
+    const c = MeshBuilder.CreateCylinder(
+      "rt",
+      { height: 0.38, diameterTop: 0, diameterBottom: 0.035, tessellation: 4 },
+      scene
+    );
+    c.position.set(-0.42 + 0.84 * rnd(i, 5), -0.2, (rnd(i, 6) - 0.5) * 0.25);
+    c.rotation.set((rnd(i, 7) - 0.5) * 1.2, 0, (rnd(i, 8) - 0.5) * 1.2);
+    c.bakeCurrentTransformIntoVertices();
+    parts.push(c);
+  }
+  const m = Mesh.MergeMeshes(parts, true);
+  m.name = "rhizomes";
+  const mt = new StandardMaterial("rhizomeMat", scene);
+  mt.diffuseColor = new Color3(1, 1, 1);
+  mt.specularColor = new Color3(0.04, 0.04, 0.04);
+  mt.emissiveColor = new Color3(0.1, 0.08, 0.06);
+  m.material = mt;
+  m.alwaysSelectAsActiveMesh = true;
+  m.isPickable = false;
+  m.isVisible = false;
+  return m;
+}
+
+/* Plate coral (stacked ruffled discs on a central column), unit radius */
+function makeCoralMesh(scene) {
+  const pos = [],
+    col = [],
+    idx = [];
+  const T = 5,
+    RR = 6,
+    S = 40;
+  for (let t = 0; t < T; t++) {
+    const rT = 1 - t * 0.17,
+      yT = t * 0.2,
+      base = pos.length / 3;
+    for (let r = 0; r <= RR; r++) {
+      const rr = r / RR;
+      for (let s = 0; s < S; s++) {
+        const a = (s / S) * PI * 2;
+        const rad = rT * (0.1 + 0.9 * rr) * (1 + 0.06 * sin(a * 5 + t * 2.3) + 0.03 * sin(a * 11 + t));
+        const y =
+          yT + 0.07 * rr - 0.12 * rr * rr + (0.045 * sin(a * 7 + t * 1.7) + 0.025 * sin(a * 13 + t * 0.9)) * rr;
+        pos.push(cos(a) * rad, y, sin(a) * rad);
+        const tt = 1 - t * 0.08;
+        col.push((0.42 + 0.38 * rr) * tt, (0.56 + 0.34 * rr) * tt, (0.5 + 0.32 * rr) * tt, 1);
+      }
+    }
+    for (let r = 0; r < RR; r++)
+      for (let s = 0; s < S; s++) {
+        const a = base + r * S + s,
+          b = base + r * S + ((s + 1) % S),
+          c = base + (r + 1) * S + s,
+          d = base + (r + 1) * S + ((s + 1) % S);
+        idx.push(a, c, b, b, c, d);
+      }
+  }
+  const cb = pos.length / 3,
+    top = (T - 1) * 0.2;
+  for (let j = 0; j < 2; j++)
+    for (let s = 0; s < 8; s++) {
+      const a = (s / 8) * PI * 2,
+        rad = 0.09 * (1 - 0.3 * j);
+      pos.push(cos(a) * rad, j * top, sin(a) * rad);
+      col.push(0.4, 0.45, 0.4, 1);
+    }
+  for (let s = 0; s < 8; s++) {
+    const a = cb + s,
+      b = cb + ((s + 1) % 8),
+      c = cb + 8 + s,
+      d = cb + 8 + ((s + 1) % 8);
+    idx.push(a, c, b, b, c, d);
+  }
+  const m = new Mesh("coral", scene),
+    vd = new VertexData(),
+    nrm = [];
+  VertexData.ComputeNormals(pos, idx, nrm);
+  vd.positions = pos;
+  vd.indices = idx;
+  vd.colors = col;
+  vd.normals = nrm;
+  vd.applyToMesh(m);
+  const mt = new StandardMaterial("coralMat", scene);
+  mt.diffuseColor = new Color3(1, 1, 1);
+  mt.specularColor = new Color3(0.08, 0.1, 0.1);
+  mt.emissiveColor = new Color3(0.1, 0.14, 0.13);
+  mt.backFaceCulling = false;
+  mt.twoSidedLighting = true;
+  m.material = mt;
+  m.alwaysSelectAsActiveMesh = true;
+  m.isPickable = false;
+  m.isVisible = false;
+  return m;
+}
+
+/* Lumpy rock */
+function makeRockMesh(scene) {
+  const m = MeshBuilder.CreateIcoSphere("rocks", { radius: 0.5, subdivisions: 3, flat: false, updatable: true }, scene);
+  const P = m.getVerticesData(VertexBuffer.PositionKind),
+    I = m.getIndices(),
+    N = [];
+  for (let i = 0; i < P.length / 3; i++) {
+    const x = P[i * 3],
+      y = P[i * 3 + 1],
+      z = P[i * 3 + 2],
+      l = hypot(x, y, z) || 1,
+      nx = x / l,
+      ny = y / l,
+      nz = z / l;
+    const n = 1 + 0.2 * sin(nx * 4.1 + 1.3) * cos(nz * 3.7) + 0.1 * sin(ny * 8 + nx * 6) + 0.05 * sin(nx * 15 + nz * 13);
+    P[i * 3] = nx * 0.5 * n;
+    P[i * 3 + 1] = ny * 0.5 * n * 0.8;
+    P[i * 3 + 2] = nz * 0.5 * n;
+  }
+  VertexData.ComputeNormals(P, I, N);
+  m.updateVerticesData(VertexBuffer.PositionKind, P);
+  m.updateVerticesData(VertexBuffer.NormalKind, N);
+  const mt = new StandardMaterial("rockMat", scene);
+  mt.diffuseColor = new Color3(1, 1, 1);
+  mt.specularColor = new Color3(0.05, 0.05, 0.05);
+  mt.emissiveColor = new Color3(0.1, 0.11, 0.11);
+  m.material = mt;
+  m.alwaysSelectAsActiveMesh = true;
+  m.isPickable = false;
+  m.isVisible = false;
+  return m;
+}
+
+/* Sea urchin: a ball with long spines */
+function makeUrchinMesh(scene) {
+  const m = MeshBuilder.CreateIcoSphere("urchins", { radius: 0.5, subdivisions: 2, flat: false, updatable: true }, scene);
+  const P = m.getVerticesData(VertexBuffer.PositionKind),
+    I = m.getIndices(),
+    N = [];
+  for (let i = 0; i < P.length / 3; i++) {
+    const k = i % 3 === 0 ? 1.9 : 0.75;
+    P[i * 3] *= k;
+    P[i * 3 + 1] *= k;
+    P[i * 3 + 2] *= k;
+  }
+  VertexData.ComputeNormals(P, I, N);
+  m.updateVerticesData(VertexBuffer.PositionKind, P);
+  m.updateVerticesData(VertexBuffer.NormalKind, N);
+  const mt = new StandardMaterial("urchinMat", scene);
+  mt.diffuseColor = new Color3(1, 1, 1);
+  mt.specularColor = new Color3(0.2, 0.2, 0.25);
+  mt.emissiveColor = new Color3(0.08, 0.04, 0.1);
+  m.material = mt;
+  m.alwaysSelectAsActiveMesh = true;
+  m.isPickable = false;
+  m.isVisible = false;
+  return m;
+}
+
+/* Fish: lofted body + tail + dorsal fin, length 1 along +x */
+function makeFishMesh(scene) {
+  const rings = [
+    [0.5, 0.0, 0.0],
+    [0.42, 0.07, 0.05],
+    [0.28, 0.13, 0.08],
+    [0.08, 0.16, 0.095],
+    [-0.12, 0.13, 0.08],
+    [-0.3, 0.07, 0.04],
+    [-0.42, 0.035, 0.02],
+  ];
+  const SEG = 8,
+    pos = [],
+    col = [],
+    idx = [];
+  rings.forEach(([x, ry, rz]) => {
+    for (let s = 0; s < SEG; s++) {
+      const a = (s / SEG) * PI * 2,
+        m = (sin(a) + 1) / 2;
+      pos.push(x, sin(a) * ry, cos(a) * rz);
+      col.push(0.95 + (0.32 - 0.95) * m, 0.97 + (0.48 - 0.97) * m, 1 + (0.6 - 1) * m, 1);
+    }
+  });
+  for (let k = 0; k < rings.length - 1; k++)
+    for (let s = 0; s < SEG; s++) {
+      const a = k * SEG + s,
+        b = k * SEG + ((s + 1) % SEG),
+        c = (k + 1) * SEG + s,
+        d = (k + 1) * SEG + ((s + 1) % SEG);
+      idx.push(a, c, b, b, c, d);
+    }
+  const fin = (pts) => {
+    const b = pos.length / 3;
+    pts.forEach((p) => {
+      pos.push(...p);
+      col.push(0.5, 0.65, 0.75, 1);
+    });
+    idx.push(b, b + 1, b + 2);
+  };
+  fin([
+    [-0.4, 0, 0],
+    [-0.64, 0.2, 0],
+    [-0.64, -0.2, 0],
+  ]);
+  fin([
+    [0.05, 0.15, 0],
+    [-0.15, 0.15, 0],
+    [-0.2, 0.28, 0],
+  ]);
+  const m = new Mesh("fish", scene),
+    vd = new VertexData(),
+    nrm = [];
+  VertexData.ComputeNormals(pos, idx, nrm);
+  vd.positions = pos;
+  vd.indices = idx;
+  vd.colors = col;
+  vd.normals = nrm;
+  vd.applyToMesh(m);
+  const mt = new StandardMaterial("fishMat", scene);
+  mt.diffuseColor = new Color3(1, 1, 1);
+  mt.emissiveColor = new Color3(0.3, 0.36, 0.4);
+  mt.specularColor = new Color3(0.8, 0.8, 0.8);
+  mt.backFaceCulling = false;
+  m.material = mt;
+  m.alwaysSelectAsActiveMesh = true;
+  m.isPickable = false;
+  m.isVisible = false;
   return m;
 }
 
@@ -248,6 +642,86 @@ const sandTexture = (scene) => {
   t.update();
   t.wrapU = t.wrapV = Texture.WRAP_ADDRESSMODE;
   t.anisotropicFilteringLevel = 8;
+  return t;
+};
+
+/* Tileable sand-ripple normal map */
+const sandBump = (scene) => {
+  const S = 512,
+    t = new DynamicTexture("sandBump", S, scene, true),
+    c = t.getContext(),
+    img = c.createImageData(S, S),
+    d = img.data;
+  for (let y = 0; y < S; y++)
+    for (let x = 0; x < S; x++) {
+      const warp =
+        7 * sin((x / S) * PI * 2 * 3) + 4 * sin((x / S) * PI * 2 * 7 + 1.3) + 3 * sin((y / S) * PI * 2 * 5);
+      const ph = ((y + warp) / 64) * PI * 2,
+        sp = Math.random() * 10 - 5,
+        i = (y * S + x) * 4;
+      d[i] = 128 + 10 * sin((x / S) * PI * 2 * 9) + sp;
+      d[i + 1] = 128 + 42 * cos(ph) + sp;
+      d[i + 2] = 255;
+      d[i + 3] = 255;
+    }
+  c.putImageData(img, 0, 0);
+  t.update();
+  t.wrapU = t.wrapV = Texture.WRAP_ADDRESSMODE;
+  t.anisotropicFilteringLevel = 8;
+  return t;
+};
+
+/* Tileable caustic web (Voronoi edge pattern F2-F1) */
+const causticTexture = (scene, seed = 1) => {
+  const S = 256,
+    N = 7,
+    t = new DynamicTexture("caustic" + seed, S, scene, true),
+    c = t.getContext(),
+    img = c.createImageData(S, S),
+    d = img.data;
+  let s = seed * 9301 + 49297;
+  const r = () => {
+    s = (s * 9301 + 49297) % 233280;
+    return s / 233280;
+  };
+  const pts = [];
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) pts.push([(i + r()) / N, (j + r()) / N]);
+  for (let y = 0; y < S; y++)
+    for (let x = 0; x < S; x++) {
+      const u = x / S,
+        v = y / S,
+        ci = Math.floor(u * N),
+        cj = Math.floor(v * N);
+      let d1 = 9,
+        d2 = 9;
+      for (let dj = -1; dj <= 1; dj++)
+        for (let di = -1; di <= 1; di++) {
+          const ii = ci + di,
+            jj = cj + dj,
+            wi = ((ii % N) + N) % N,
+            wj = ((jj % N) + N) % N,
+            p = pts[wj * N + wi],
+            px = p[0] + (ii - wi) / N,
+            py = p[1] + (jj - wj) / N,
+            dd = hypot(u - px, v - py);
+          if (dd < d1) {
+            d2 = d1;
+            d1 = dd;
+          } else if (dd < d2) d2 = dd;
+        }
+      const e = (d2 - d1) * N,
+        k = Math.pow(max(0, 1 - e / 0.35), 2.2),
+        b = 255 * k,
+        i = (y * S + x) * 4;
+      d[i] = b * 0.8;
+      d[i + 1] = b * 0.95;
+      d[i + 2] = b;
+      d[i + 3] = 255;
+    }
+  c.putImageData(img, 0, 0);
+  t.update();
+  t.wrapU = t.wrapV = Texture.WRAP_ADDRESSMODE;
+  t.anisotropicFilteringLevel = 4;
   return t;
 };
 
@@ -371,13 +845,17 @@ function Twin3DView({
     camera.upperRadiusLimit = 26000;
     R.camera = camera;
 
-    // Golden-hour light
+    // Golden-hour light (above water) -> steep blue-green light (underwater)
     const hemi = new HemisphericLight("hemi", new Vector3(0, 1, 0), scene);
     hemi.diffuse = new Color3(0.8, 0.9, 1);
     hemi.groundColor = new Color3(0.3, 0.45, 0.5);
     const sunDir = new Vector3(-0.7, -0.3, -0.55).normalize();
-    const sun = new DirectionalLight("sun", sunDir, scene);
-    sun.diffuse = new Color3(1, 0.76, 0.5);
+    const uwSunDir = new Vector3(-0.22, -1, -0.18).normalize();
+    const tmpDir = new Vector3();
+    const sunAir = new Color3(1, 0.76, 0.5),
+      sunUw = new Color3(0.55, 0.92, 1);
+    const sun = new DirectionalLight("sun", sunDir.clone(), scene);
+    sun.diffuse = sunAir.clone();
 
     // Sky dome with a graded horizon + sun disc
     const skyTex = new DynamicTexture("skyTex", { width: 4, height: 512 }, scene, false);
@@ -416,7 +894,7 @@ function Twin3DView({
     sdm.fogEnabled = false;
     sunDisc.material = sdm;
 
-    // Water: single cheap material, no reflection/refraction passes
+    // Water surface (seen from above AND from below)
     const water = MeshBuilder.CreateGround(
       "water",
       { width: TERRAIN_CONFIG.width, height: TERRAIN_CONFIG.height, subdivisions: 1 },
@@ -436,12 +914,28 @@ function Twin3DView({
     water.material = wm;
     R.waterBump = wm.bumpTexture;
 
-    // Seabed: heightmap low-passed, coloured by depth
+    // Seabed: heightmap low-passed, coloured by depth, sand ripples (normal map) + animated caustics
     const tm = new StandardMaterial("seabedMat", scene);
     tm.specularColor = new Color3(0.03, 0.03, 0.03);
-    tm.emissiveColor = new Color3(0.16, 0.2, 0.2);
+    tm.emissiveColor = new Color3(0.1, 0.14, 0.14);
     tm.diffuseTexture = sandTexture(scene);
     tm.diffuseTexture.uScale = tm.diffuseTexture.vScale = 300;
+    tm.bumpTexture = sandBump(scene);
+    tm.bumpTexture.uScale = tm.bumpTexture.vScale = 380;
+    tm.bumpTexture.level = 0.75;
+
+    const makeCausMat = (name, tex, scale) => {
+      const cmat = new StandardMaterial(name, scene);
+      cmat.disableLighting = true;
+      cmat.emissiveTexture = tex;
+      tex.uScale = tex.vScale = scale;
+      cmat.alphaMode = Engine.ALPHA_ADD;
+      cmat.alpha = 0.55;
+      cmat.backFaceCulling = false;
+      cmat.zOffset = -2;
+      return cmat;
+    };
+
     const img = new Image();
     img.onload = () => {
       const c1 = document.createElement("canvas"),
@@ -490,6 +984,28 @@ function Twin3DView({
             g.freezeWorldMatrix();
             g.isPickable = false;
             R.terrain = g;
+
+            // Caustic overlays: two additive layers drifting in opposite directions.
+            // Vertex alpha fades them out on land / in the deep so they only light the lit seabed.
+            const cA = g.clone("causA");
+            cA.makeGeometryUnique();
+            const cc = new Float32Array((P.length / 3) * 4);
+            for (let i = 0; i < P.length / 3; i++) {
+              const y = P[i * 3 + 1],
+                topFade = max(0, min(1, (-y - 1) / 8)),
+                deepFade = 1 - 0.85 * max(0, min(1, (-y - 40) / 80));
+              cc.set([1, 1, 1, topFade * deepFade], i * 4);
+            }
+            cA.setVerticesData(VertexBuffer.ColorKind, cc);
+            cA.hasVertexAlpha = true;
+            cA.position.y = 0.35;
+            cA.isPickable = false;
+            cA.material = makeCausMat("causMatA", causticTexture(scene, 3), 260);
+            const cB = cA.clone("causB");
+            cB.position.y = 0.5;
+            cB.material = makeCausMat("causMatB", causticTexture(scene, 7), 170);
+            R.caus = [cA, cB];
+
             setTerrainReady(true);
           },
         },
@@ -503,35 +1019,46 @@ function Twin3DView({
     pipe.samples = 4;
     pipe.fxaaEnabled = false;
     pipe.bloomEnabled = true;
-    pipe.bloomThreshold = 0.92;
-    pipe.bloomWeight = 0.28;
+    pipe.bloomThreshold = 0.86;
+    pipe.bloomWeight = 0.34;
     pipe.bloomKernel = 24;
     pipe.bloomScale = 0.4;
+    pipe.sharpenEnabled = true;
+    pipe.sharpen.edgeAmount = 0.22;
+    pipe.grainEnabled = true;
+    pipe.grain.intensity = 4;
+    pipe.grain.animated = true;
     const ip = pipe.imageProcessing;
     ip.toneMappingEnabled = true;
     ip.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
     ip.exposure = 1.32;
-    ip.contrast = 1.05;
+    ip.contrast = 1.08;
     ip.vignetteEnabled = true;
     ip.vignetteWeight = 0.9;
     ip.vignetteColor = new Color4(0, 0, 0, 0);
 
-    // Seagrass material + mesh (thin instances)
-    const bm = new ShaderMaterial(
-      "bladeMat",
-      scene,
-      { vertex: "blade", fragment: "blade" },
-      {
-        attributes: ["position", "uv", "instanceColor", "world0", "world1", "world2", "world3"],
-        uniforms: ["viewProjection", "view", "time", "fogColor", "fogDensity"],
-      }
-    );
-    bm.backFaceCulling = false;
-    R.bladeMat = bm;
+    // Seagrass + kelp materials / meshes (thin instances)
+    const bm = makeBladeMat("bladeMat", scene, 0.42);
+    const km = makeBladeMat("kelpMat", scene, 0.13);
+    const pm = makeBladeMat("posiMat", scene, 0.2);
+    R.bladeMats = [bm, km, pm];
+    R.posi = makePosidoniaMesh(scene);
+    R.posi.material = pm;
+    R.rhizome = makeRhizomeMesh(scene);
     R.blades = makeBladeMesh(scene);
     R.blades.material = bm;
     R.blades.isPickable = false;
+    R.kelp = makeKelpMesh(scene);
+    R.kelp.material = km;
+    R.kelp.isVisible = false;
 
+    // Decor meshes (instanced): plate corals, rocks, urchins, fish
+    R.coralMesh = makeCoralMesh(scene);
+    R.rockMesh = makeRockMesh(scene);
+    R.urchinMesh = makeUrchinMesh(scene);
+    R.fishMesh = makeFishMesh(scene);
+
+    // God rays
     const shaftTex = new DynamicTexture("shaft", { width: 64, height: 256 }, scene, true),
       sx = shaftTex.getContext();
     for (let y = 0; y < 256; y++) {
@@ -554,31 +1081,20 @@ function Twin3DView({
     shm.backFaceCulling = false;
     shm.fogEnabled = false;
     shm.alpha = 0.25;
+    R.shm = shm;
     R.shafts = new TransformNode("shafts", scene);
-    for (let i = 0; i < 8; i++) {
-      const pl = MeshBuilder.CreatePlane("sh" + i, { width: 50 + (i % 4) * 25, height: 420 }, scene);
+    R.shaftPl = [];
+    for (let i = 0; i < 14; i++) {
+      const pl = MeshBuilder.CreatePlane("sh" + i, { width: 60 + (i % 5) * 32, height: 460 }, scene);
       pl.material = shm;
       pl.billboardMode = Mesh.BILLBOARDMODE_Y;
-      pl.position.set(cos(i * 2.4) * (60 + i * 28), -200, sin(i * 2.4) * (60 + i * 28));
+      pl.position.set(cos(i * 2.4) * (50 + i * 26), -200, sin(i * 2.4) * (50 + i * 26));
       pl.parent = R.shafts;
       pl.isPickable = false;
+      R.shaftPl.push(pl);
     }
     R.shafts.setEnabled(false);
-
-    R.pool = Array.from({ length: 8 }, (_, i) => {
-      const tex = new DynamicTexture("lt" + i, { width: 512, height: 150 }, scene, true),
-        pm = new StandardMaterial("pm" + i, scene);
-      pm.disableLighting = true;
-      pm.fogEnabled = false;
-      pm.emissiveTexture = tex;
-      pm.backFaceCulling = false;
-      const pl = MeshBuilder.CreatePlane("ml" + i, { width: 150, height: 44 }, scene);
-      pl.material = pm;
-      pl.billboardMode = Mesh.BILLBOARDMODE_ALL;
-      pl.isVisible = false;
-      pl.isPickable = false;
-      return { pl, tex, key: "" };
-    });
+    R.pool = [];
 
     // Drone: user's GLB if it is a detailed model, otherwise procedural quadcopter
     const root = new TransformNode("droneRoot", scene);
@@ -724,13 +1240,14 @@ function Twin3DView({
     spray.start();
     R.spray = spray;
 
-    const snow = mk("snow", 700);
+    // Marine snow / suspended particles (denser, finer than before)
+    const snow = mk("snow", 1400);
     snow.emitter = new Vector3();
     Object.assign(snow, {
       minLifeTime: 6,
-      maxLifeTime: 11,
-      minSize: 0.7,
-      maxSize: 2,
+      maxLifeTime: 12,
+      minSize: 0.5,
+      maxSize: 1.6,
       emitRate: 0,
       minEmitPower: 0.2,
       maxEmitPower: 1.5,
@@ -738,11 +1255,11 @@ function Twin3DView({
     snow.createBoxEmitter(
       new Vector3(0.03, 0.06, 0.03),
       new Vector3(-0.03, 0.02, -0.03),
-      new Vector3(-220, -90, -220),
-      new Vector3(220, 90, 220)
+      new Vector3(-240, -100, -240),
+      new Vector3(240, 100, 240)
     );
-    snow.color1 = new Color4(0.7, 0.95, 1, 0.35);
-    snow.color2 = new Color4(0.5, 0.8, 0.9, 0.2);
+    snow.color1 = new Color4(0.75, 0.97, 1, 0.4);
+    snow.color2 = new Color4(0.55, 0.85, 0.95, 0.22);
     snow.colorDead = new Color4(0, 0, 0, 0);
     snow.start();
     R.snow = snow;
@@ -779,11 +1296,7 @@ function Twin3DView({
       if (pointerInfo.type === 1 && pointerInfo.event.shiftKey) {
         const pick = scene.pick(scene.pointerX, scene.pointerY);
         if (pick?.hit && pick.pickedPoint && onManualMoveRef.current) {
-          const gps = sceneToGps(
-            pick.pickedPoint.x,
-            R.tele?.alt_m ?? 40,
-            pick.pickedPoint.z
-          );
+          const gps = sceneToGps(pick.pickedPoint.x, R.tele?.alt_m ?? 40, pick.pickedPoint.z);
           onManualMoveRef.current({
             lat: gps.lat,
             lon: gps.lon,
@@ -880,8 +1393,12 @@ function Twin3DView({
       senseAcc = 0,
       clock = 0;
     const aeroFog = new Color3(0.62, 0.74, 0.82),
-      uwFog = new Color3(0.08, 0.5, 0.62),
-      tmpFog = new Color3();
+      uwFogShallow = new Color3(0.1, 0.58, 0.68),
+      uwFogDeep = new Color3(0.03, 0.22, 0.34),
+      uwFog = new Color3(),
+      tmpFog = new Color3(),
+      wmAir = new Color3(0.05, 0.32, 0.4),
+      wmUw = new Color3(0.16, 0.62, 0.72);
 
     engine.runRenderLoop(() => {
       const dt = min(engine.getDeltaTime() / 1000, 0.05),
@@ -930,31 +1447,65 @@ function Twin3DView({
         const minB = Math.acos(max(-1, min(1, (-4 - dp.y) / camera.radius)));
         if (camera.beta < minB) camera.beta += (minB - camera.beta) * 0.1;
       }
-      R.wm.alpha += ((dp.y < 0 && camera.position.y > -1.5 ? 0.1 : 0.5) - R.wm.alpha) * 0.1;
 
-      // Atmosphere: ease between air and water
       const camUw = camera.position.y < -1.5;
+      const dk = max(0, min(1, -camera.position.y / 110)); // 0 shallow .. 1 deep
+
+      // Water surface: translucent when looking down at the drone, bright teal "ceiling" when looking up from below
+      const wTarget = camUw ? 0.8 : dp.y < 0 ? 0.1 : 0.5;
+      R.wm.alpha += (wTarget - R.wm.alpha) * 0.1;
+      Color3.LerpToRef(wmAir, wmUw, uwK, R.wm.emissiveColor);
+
+      // Atmosphere: ease between air and water, water gets darker and bluer with depth
       uwK += ((camUw ? 1 : 0) - uwK) * min(1, dt * 3);
-      scene.fogDensity = LOOK_CONFIG.fogDensity + (0.0011 - LOOK_CONFIG.fogDensity) * uwK;
+      const uwDensity = 0.0017 + dk * 0.0006;
+      scene.fogDensity = LOOK_CONFIG.fogDensity + (uwDensity - LOOK_CONFIG.fogDensity) * uwK;
+      Color3.LerpToRef(uwFogShallow, uwFogDeep, dk, uwFog);
       Color3.LerpToRef(aeroFog, uwFog, uwK, tmpFog);
       scene.fogColor = tmpFog;
       scene.clearColor.set(tmpFog.r, tmpFog.g, tmpFog.b, 1);
-      sun.intensity = 1.6 - 0.8 * uwK;
+
+      // Light: low golden sun in air -> steep blue-green shafts underwater (lights ripples, rocks, corals)
+      Vector3.LerpToRef(sunDir, uwSunDir, uwK, tmpDir);
+      sun.direction.copyFrom(tmpDir.normalize());
+      Color3.LerpToRef(sunAir, sunUw, uwK, sun.diffuse);
+      sun.intensity = (1.6 - 0.8 * uwK) * (1 - 0.45 * dk * uwK);
       hemi.intensity = 1.3 - 0.3 * uwK;
       ip.vignetteWeight = 0.9 + uwK * 0.6;
-      bm.setFloat("time", t);
-      bm.setFloat("fogDensity", scene.fogDensity);
-      bm.setColor3("fogColor", tmpFog);
+      R.bladeMats.forEach((mm) => {
+        mm.setFloat("time", t);
+        mm.setFloat("fogDensity", scene.fogDensity);
+        mm.setColor3("fogColor", tmpFog);
+      });
+
       if (camUw !== R.uw) {
         R.uw = camUw;
         setUw(camUw);
-        snow.emitRate = camUw ? 300 : 0;
+        snow.emitRate = camUw ? 420 : 0;
         R.shafts.setEnabled(camUw);
       }
       if (camUw) {
         snow.emitter.copyFrom(camera.position);
         R.shafts.position.x += (dp.x - R.shafts.position.x) * 0.02;
         R.shafts.position.z += (dp.z - R.shafts.position.z) * 0.02;
+        // shimmering god rays
+        R.shm.alpha = (0.2 + 0.07 * sin(t * 0.6)) * (1 - 0.6 * dk);
+        R.shaftPl.forEach((pl, i) => {
+          pl.scaling.x = 1 + 0.22 * sin(t * 0.45 + i * 1.7);
+        });
+      }
+
+      // Caustics drift (only while underwater)
+      if (R.caus) {
+        const on = uwK > 0.03;
+        R.caus.forEach((c, i) => {
+          c.setEnabled(on);
+          if (!on) return;
+          const tx = c.material.emissiveTexture;
+          tx.uOffset = i ? -t * 0.008 : t * 0.01;
+          tx.vOffset = i ? t * 0.011 : t * 0.007;
+          c.material.alpha = (i ? 0.4 : 0.55) * uwK;
+        });
       }
 
       // Floating plastic + fish schools
@@ -974,7 +1525,7 @@ function Twin3DView({
             const th = f.a + f.sp * t;
             V2.set(f.cx + cos(th) * f.r, f.cy + sin(t * 0.9 + f.ph) * 3, f.cz + sin(th) * f.r);
             Quaternion.FromEulerAnglesToRef(0, -th - PI / 2, sin(t * 6 + f.ph) * 0.15, Q1);
-            V1.set(f.len, f.len * 0.32, f.len * 0.18);
+            V1.set(f.len, f.len, f.len);
             Matrix.ComposeToRef(V1, Q1, V2, M1);
             R.fish.mesh.thinInstanceSetMatrixAt(i, M1, false);
           });
@@ -1007,43 +1558,6 @@ function Twin3DView({
           .map((s) => ({ s, d: hypot(dp.x - s.x, dp.z - s.z) }))
           .filter((o) => o.d < 650)
           .sort((a, b) => a.d - b.d);
-        const near = R.showScan === false ? [] : nearAll.slice(0, 8);
-        R.pool.forEach((pp, i) => {
-          const o = near[i];
-          if (!o) {
-            pp.pl.isVisible = false;
-            return;
-          }
-          const s = o.s,
-            key = s.id + s.status + s.species + s.T.toFixed(1);
-          pp.pl.position.set(s.x, s.y + 60, s.z);
-          pp.pl.isVisible = true;
-          if (key !== pp.key) {
-            pp.key = key;
-            const c = pp.tex.getContext(),
-              sp = SPECIES[s.species],
-              sc = s.status === "healthy" ? sp.c : PLANT[s.status].c;
-            c.fillStyle = "rgba(5,16,22,0.88)";
-            c.fillRect(0, 0, 512, 150);
-            c.strokeStyle = css(sc);
-            c.lineWidth = 5;
-            c.strokeRect(3, 3, 506, 144);
-            c.fillStyle = css(sp.c.map((v) => min(1, v * 1.3 + 0.15)));
-            c.font = "bold 44px sans-serif";
-            c.fillText(`${sp.label} · ${Math.round(s.conf * 100)} %`, 18, 52);
-            c.fillStyle = tempLevel(s.T)[1];
-            c.font = "bold 36px sans-serif";
-            c.fillText(`${STATUS_FR[s.status] || s.status} · ${s.T.toFixed(1)} °C`, 18, 96);
-            c.fillStyle = "#7dd3fc";
-            c.font = "30px monospace";
-            c.fillText(
-              `${s.lat.toFixed(5)}°N ${s.lon.toFixed(5)}°E ${s.depth != null ? "-" + Math.abs(s.depth) + " m" : ""}`,
-              18,
-              134
-            );
-            pp.tex.update();
-          }
-        });
         let cp = 0,
           cc = 0;
         R.sites.forEach((s) => {
@@ -1115,12 +1629,6 @@ function Twin3DView({
           setLog((l) => [...fresh.map((d) => ({ id: d.id + clock, msg: d.label, c: d.c })), ...l].slice(0, 6));
         }
       }
-
-      R.pool.forEach((pp) => {
-        if (pp.pl.isVisible) {
-          pp.pl.scaling.setAll(max(0.35, min(3, Vector3.Distance(camera.position, pp.pl.position) / 420)));
-        }
-      });
 
       // Reticles follow detections on screen
       const W = engine.getRenderWidth(),
@@ -1269,12 +1777,12 @@ function Twin3DView({
     R.deb = null;
     const mats = {},
       mat = (k, c, a, em = 0.7) =>
-        (mats[k] ||= Object.assign(new StandardMaterial("am" + k, scene), {
-          diffuseColor: new Color3(...c),
-          emissiveColor: new Color3(...c).scale(em),
-          alpha: a,
-          backFaceCulling: false,
-        }));
+      (mats[k] ||= Object.assign(new StandardMaterial("am" + k, scene), {
+        diffuseColor: new Color3(...c),
+        emissiveColor: new Color3(...c).scale(em),
+        alpha: a,
+        backFaceCulling: false,
+      }));
     const items = [];
     R.al = alerts.slice(0, 40).map((a) => {
       const kind = kindOf(a),
@@ -1283,15 +1791,6 @@ function Twin3DView({
         c = KINDS[kind].c;
       const gy = R.terrain?.getHeightAtCoordinates(p.x, p.z),
         y = Number.isFinite(gy) ? gy : -30;
-      const sev = SEV[a.sev?.toLowerCase()] || SEV.moyenne;
-      const beacon = MeshBuilder.CreateCylinder(
-        "ab",
-        { height: 140, diameterTop: 8, diameterBottom: 22, tessellation: 16 },
-        scene
-      );
-      beacon.position.set(p.x, 70, p.z);
-      beacon.material = mat("s" + sev, sev, 0.7);
-      beacon.parent = g;
       const rg = MeshBuilder.CreateLines("ar", { points: ring(p.x, 3, p.z, r, 56) }, scene);
       rg.color = new Color3(...c);
       rg.parent = g;
@@ -1354,7 +1853,7 @@ function Twin3DView({
     }
   }, [alerts, terrainReady]);
 
-  /* ================= Meadows streamed around the drone, rocks, fish, analysis markers ================= */
+  /* ================= Meadows, kelp forest, corals, rocks, urchins, fish — streamed around the drone ================= */
   useEffect(() => {
     const scene = R.scene;
     if (!scene || !R.blades) return;
@@ -1382,6 +1881,16 @@ function Twin3DView({
       V1 = new Vector3(),
       V2 = new Vector3();
 
+    const tY = (x, z) => {
+      const h = R.terrain?.getHeightAtCoordinates(x, z);
+      return Number.isFinite(h) ? h : null;
+    };
+    const setInst = (mesh, ms, cs) => {
+      mesh.thinInstanceSetBuffer("matrix", ms, 16, true);
+      mesh.thinInstanceSetBuffer("instanceColor", cs, 4, true);
+      mesh.thinInstanceRefreshBoundingInfo(false);
+    };
+
     const build = () => {
       const f = R.drone.position;
       R.focus = f.clone();
@@ -1392,6 +1901,7 @@ function Twin3DView({
         .slice(0, 140)
         .map((o) => o.s);
 
+      /* ---- Seagrass blades ---- */
       const nb = (s) => max(8, min(18, Math.round(s.r / SPECIES[s.species].bunch)));
       const total = showMeadows ? near.reduce((n, s) => n + nb(s) * SPECIES[s.species].blades, 0) : 0;
       R.blades.isVisible = total > 0;
@@ -1431,6 +1941,130 @@ function Twin3DView({
         R.blades.thinInstanceRefreshBoundingInfo(false);
       }
 
+      /* ---- Posidonia oceanica tufts (broad arching leaves on thick rhizomes), mixed in with the seagrass ---- */
+      const posi = [];
+      if (showMeadows) {
+        near.slice(0, 100).forEach((s) => {
+          const hs = hash(s.id) + 7,
+            n = max(4, min(10, Math.round(s.r / 12))),
+            tint = TINT[s.status],
+            heat = max(0, min(1, (s.T - 28) / 4)),
+            hf = s.status === "dead_matte" ? 0.4 : s.status === "infected" ? 0.8 : 1;
+          for (let i = 0; i < n && posi.length < 900; i++) {
+            const a = rnd(hs, i + 3) * PI * 2,
+              rr = s.r * 0.95 * Math.sqrt(rnd(hs, i + 9)),
+              x = s.x + cos(a) * rr,
+              z = s.z + sin(a) * rr,
+              y = tY(x, z) ?? s.y;
+            if (y > -2) continue;
+            posi.push({
+              x,
+              y,
+              z,
+              h: (16 + 8 * rnd(hs, i + 13)) * hf,
+              yaw: rnd(hs, i + 17) * PI * 2,
+              v: rnd(hs, i + 19),
+              tint,
+              heat,
+              dead: s.status === "dead_matte",
+            });
+          }
+        });
+      }
+      R.posi.isVisible = posi.length > 0;
+      R.rhizome.isVisible = posi.length > 0;
+      if (posi.length) {
+        const ms = new Float32Array(posi.length * 16),
+          cs = new Float32Array(posi.length * 4),
+          rms = new Float32Array(posi.length * 16),
+          rcs = new Float32Array(posi.length * 4);
+        posi.forEach((p, i) => {
+          V1.setAll(p.h);
+          Quaternion.FromEulerAnglesToRef((p.v - 0.5) * 0.12, p.yaw, 0, Q);
+          V2.set(p.x, p.y - 0.2, p.z);
+          Matrix.ComposeToRef(V1, Q, V2, M);
+          M.copyToArray(ms, i * 16);
+          let c = [0.14, 0.52, 0.14];
+          if (p.tint) c = c.map((x, j) => x + (p.tint[0][j] - x) * p.tint[1]);
+          if (p.heat) c = c.map((x, j) => x + ([0.8, 0.72, 0.3][j] - x) * p.heat * 0.8);
+          const v = 0.85 + 0.3 * p.v;
+          cs.set([c[0] * v, c[1] * v, c[2] * v, 1], i * 4);
+
+          const sc = 2.6 + p.h * 0.08;
+          V1.setAll(sc);
+          Quaternion.FromEulerAnglesToRef(0, p.yaw + 1.2, 0, Q);
+          V2.set(p.x, p.y + 0.15, p.z);
+          Matrix.ComposeToRef(V1, Q, V2, M);
+          M.copyToArray(rms, i * 16);
+          const rv = (p.dead ? 0.32 : 0.5) * (0.85 + 0.3 * p.v);
+          rcs.set([rv, rv * 0.68, rv * 0.42, 1], i * 4);
+        });
+        setInst(R.posi, ms, cs);
+        setInst(R.rhizome, rms, rcs);
+      }
+
+      /* ---- Kelp forest: tall stalks around every site + ambient forest scattered on a grid ---- */
+      const kelp = [];
+      const addKelp = (x, z, seed, tint, heat) => {
+        if (kelp.length >= 1400) return;
+        const y = tY(x, z);
+        if (y == null || y > -7 || y < -115) return;
+        const h = min(26 + 34 * rnd(seed, 1), -4 - y); // never poke through the surface
+        if (h < 9) return;
+        kelp.push({ x, y, z, h, seed, tint, heat });
+      };
+      if (showMeadows) {
+        near.slice(0, 60).forEach((s) => {
+          const hs = hash(s.id),
+            n = min(10, 3 + Math.floor(s.r / 16)),
+            tint = TINT[s.status],
+            heat = max(0, min(1, (s.T - 28) / 4));
+          for (let i = 0; i < n; i++) {
+            const a = i * 2.39996 + (hs % 7),
+              rr = s.r * (0.5 + 0.9 * rnd(hs, i));
+            addKelp(s.x + cos(a) * rr, s.z + sin(a) * rr, hs + i, tint, heat);
+          }
+        });
+        const CELL = 58,
+          cx0 = Math.floor((f.x - 430) / CELL),
+          cx1 = Math.floor((f.x + 430) / CELL),
+          cz0 = Math.floor((f.z - 430) / CELL),
+          cz1 = Math.floor((f.z + 430) / CELL);
+        for (let cx = cx0; cx <= cx1; cx++)
+          for (let cz = cz0; cz <= cz1; cz++)
+            for (let q = 0; q < 2; q++) {
+              if (rnd(cx + q * 7.3, cz * 1.7) > 0.6) continue;
+              addKelp(
+                (cx + rnd(cx, cz + q)) * CELL,
+                (cz + rnd(cx + q, cz)) * CELL,
+                cx * 131 + cz * 17 + q * 5,
+                null,
+                0
+              );
+            }
+      }
+      R.kelp.isVisible = kelp.length > 0;
+      if (kelp.length) {
+        const ms = new Float32Array(kelp.length * 16),
+          cs = new Float32Array(kelp.length * 4);
+        kelp.forEach((k, i) => {
+          const wv = 0.85 + 0.3 * rnd(k.seed, 2);
+          V1.set(k.h * wv, k.h, k.h * wv);
+          Quaternion.FromEulerAnglesToRef((rnd(k.seed, 3) - 0.5) * 0.14, rnd(k.seed, 4) * PI * 2, (rnd(k.seed, 6) - 0.5) * 0.14, Q);
+          V2.set(k.x, k.y - 0.5, k.z);
+          Matrix.ComposeToRef(V1, Q, V2, M);
+          M.copyToArray(ms, i * 16);
+          const pick = rnd(k.seed, 5);
+          let c = pick < 0.45 ? [0.38, 0.55, 0.14] : pick < 0.75 ? [0.78, 0.6, 0.16] : [0.2, 0.46, 0.2];
+          if (k.tint) c = c.map((x, j) => x + (k.tint[0][j] - x) * k.tint[1] * 0.55);
+          if (k.heat) c = c.map((x, j) => x + ([0.8, 0.72, 0.3][j] - x) * k.heat * 0.6);
+          const v = 0.85 + 0.3 * rnd(k.seed, 7);
+          cs.set([c[0] * v, c[1] * v, c[2] * v, 1], i * 4);
+        });
+        setInst(R.kelp, ms, cs);
+      }
+
+      /* ---- Analysis discs ---- */
       const disc = (name, a) => {
         let m = R[name];
         if (!m) {
@@ -1461,9 +2095,7 @@ function Twin3DView({
           M.copyToArray(ms, i * 16);
           cs.set([...colorOf(s), 1], i * 4);
         });
-        mesh.thinInstanceSetBuffer("matrix", ms, 16, true);
-        mesh.thinInstanceSetBuffer("instanceColor", cs, 4, true);
-        mesh.thinInstanceRefreshBoundingInfo(false);
+        setInst(mesh, ms, cs);
       };
       fill(disc("markDisc", 0.4), sites, 1, 1, (s) =>
         s.status === "healthy" ? SPECIES[s.species].c : PLANT[s.status].c
@@ -1476,8 +2108,7 @@ function Twin3DView({
         (s) => Color3.FromHexString(tempLevel(s.T)[1]).asArray()
       );
 
-      R.rocks?.dispose();
-      R.rocks = null;
+      /* ---- Rocks (lumpy, algae-tinted) ---- */
       const ri = [];
       near.slice(0, 60).forEach((s) => {
         for (let i = 0; i < 6; i++) {
@@ -1486,41 +2117,85 @@ function Twin3DView({
           ri.push([s.x + cos(a) * rr, s.z + sin(a) * rr, 3 + 9 * frac(i * 0.61 + hash(s.id) * 0.003)]);
         }
       });
+      R.rockMesh.isVisible = ri.length > 0;
       if (ri.length) {
-        const rm = MeshBuilder.CreateIcoSphere("rocks", { radius: 0.5, subdivisions: 2 }, scene),
-          mt = new StandardMaterial("rockMat", scene);
-        mt.diffuseColor = new Color3(1, 1, 1);
-        mt.specularColor = new Color3(0.05, 0.05, 0.05);
-        mt.emissiveColor = new Color3(0.12, 0.12, 0.12);
-        rm.material = mt;
-        rm.alwaysSelectAsActiveMesh = true;
-        rm.isPickable = false;
         const rms = new Float32Array(ri.length * 16),
           rcs = new Float32Array(ri.length * 4);
         ri.forEach(([x, z, sz], i) => {
-          const g = R.terrain?.getHeightAtCoordinates(x, z);
-          V1.set(sz * 1.5, sz * 0.8, sz * 1.2);
+          const g = tY(x, z);
+          V1.set(sz * 1.5, sz * 0.9, sz * 1.2);
           Quaternion.FromEulerAnglesToRef(0, x, 0, Q);
-          V2.set(x, (Number.isFinite(g) ? g : -30) + sz * 0.15, z);
+          V2.set(x, (g ?? -30) + sz * 0.15, z);
           Matrix.ComposeToRef(V1, Q, V2, M);
           M.copyToArray(rms, i * 16);
-          const v = 0.45 + 0.3 * frac(x * 0.013);
-          rcs.set([v, v * 0.95, v * 0.85, 1], i * 4);
+          const v = 0.4 + 0.3 * frac(x * 0.013),
+            alg = frac(x * 0.007 + z * 0.011) > 0.55; // some rocks are covered in green algae
+          rcs.set(alg ? [v * 0.7, v * 0.95, v * 0.7, 1] : [v, v * 0.95, v * 0.85, 1], i * 4);
         });
-        rm.thinInstanceSetBuffer("matrix", rms, 16, true);
-        rm.thinInstanceSetBuffer("instanceColor", rcs, 4, true);
-        rm.thinInstanceRefreshBoundingInfo(false);
-        R.rocks = rm;
+        setInst(R.rockMesh, rms, rcs);
       }
 
-      R.fish?.mesh.dispose();
-      R.fish = null;
+      /* ---- Plate corals + urchins ---- */
+      const corals = [],
+        urchins = [];
+      near.slice(0, 36).forEach((s) => {
+        const hs = hash(s.id);
+        for (let i = 0; i < 2; i++) {
+          const a = rnd(hs, i + 11) * PI * 2,
+            rr = s.r * (1.15 + 0.7 * rnd(hs, i + 21)),
+            x = s.x + cos(a) * rr,
+            z = s.z + sin(a) * rr,
+            y = tY(x, z);
+          if (y == null || y > -6) continue;
+          corals.push({ x, y, z, sc: 5 + 7 * rnd(hs, i + 31), yaw: rnd(hs, i + 41) * PI * 2, v: rnd(hs, i + 51) });
+        }
+        for (let i = 0; i < 6; i++) {
+          const a = rnd(hs, i + 61) * PI * 2,
+            rr = s.r * (1.0 + 0.6 * rnd(hs, i + 71)),
+            x = s.x + cos(a) * rr,
+            z = s.z + sin(a) * rr,
+            y = tY(x, z);
+          if (y == null || y > -5) continue;
+          urchins.push({ x, y, z, sc: 1.2 + 1.0 * rnd(hs, i + 81), v: rnd(hs, i + 91) });
+        }
+      });
+      R.coralMesh.isVisible = corals.length > 0;
+      if (corals.length) {
+        const ms = new Float32Array(corals.length * 16),
+          cs = new Float32Array(corals.length * 4);
+        corals.forEach((c, i) => {
+          V1.set(c.sc, c.sc * (0.8 + 0.5 * c.v), c.sc);
+          Quaternion.FromEulerAnglesToRef((c.v - 0.5) * 0.2, c.yaw, (c.v - 0.5) * 0.15, Q);
+          V2.set(c.x, c.y - 0.3, c.z);
+          Matrix.ComposeToRef(V1, Q, V2, M);
+          M.copyToArray(ms, i * 16);
+          const k = 0.8 + 0.35 * c.v;
+          cs.set([k * (0.9 + 0.12 * c.v), k, k * (0.92 - 0.1 * c.v), 1], i * 4);
+        });
+        setInst(R.coralMesh, ms, cs);
+      }
+      R.urchinMesh.isVisible = urchins.length > 0;
+      if (urchins.length) {
+        const ms = new Float32Array(urchins.length * 16),
+          cs = new Float32Array(urchins.length * 4);
+        urchins.forEach((u, i) => {
+          V1.setAll(u.sc);
+          Quaternion.FromEulerAnglesToRef(u.v * 3, u.v * 6, 0, Q);
+          V2.set(u.x, u.y + u.sc * 0.3, u.z);
+          Matrix.ComposeToRef(V1, Q, V2, M);
+          M.copyToArray(ms, i * 16);
+          cs.set(u.v < 0.5 ? [0.3, 0.1, 0.38, 1] : [0.5, 0.12, 0.1, 1], i * 4);
+        });
+        setInst(R.urchinMesh, ms, cs);
+      }
+
+      /* ---- Fish schools ---- */
       const fi = [];
       near
         .filter((s) => s.status !== "dead_matte")
-        .slice(0, 5)
+        .slice(0, 6)
         .forEach((s, si) => {
-          for (let i = 0; i < 26; i++)
+          for (let i = 0; i < 30; i++)
             fi.push({
               cx: s.x,
               cz: s.z,
@@ -1532,20 +2207,15 @@ function Twin3DView({
               len: 6 + (i % 3),
             });
         });
+      R.fishMesh.isVisible = fi.length > 0;
       if (fi.length) {
-        const fm = MeshBuilder.CreateSphere("fish", { diameter: 1, segments: 6 }, scene),
-          mt = new StandardMaterial("fishMat", scene);
-        mt.diffuseColor = new Color3(1, 1, 1);
-        mt.emissiveColor = new Color3(0.35, 0.4, 0.42);
-        mt.specularColor = new Color3(0.8, 0.8, 0.8);
-        fm.material = mt;
-        fm.alwaysSelectAsActiveMesh = true;
-        fm.isPickable = false;
-        fm.thinInstanceSetBuffer("matrix", new Float32Array(fi.length * 16), 16, false);
+        R.fishMesh.thinInstanceSetBuffer("matrix", new Float32Array(fi.length * 16), 16, false);
         const fc = new Float32Array(fi.length * 4);
         fi.forEach((_, i) => fc.set([0.8 + 0.2 * frac(i * 0.37), 0.84, 0.88, 1], i * 4));
-        fm.thinInstanceSetBuffer("instanceColor", fc, 4, true);
-        R.fish = { mesh: fm, items: fi };
+        R.fishMesh.thinInstanceSetBuffer("instanceColor", fc, 4, true);
+        R.fish = { mesh: R.fishMesh, items: fi };
+      } else {
+        R.fish = null;
       }
     };
     R.build = build;
@@ -1623,22 +2293,22 @@ function Twin3DView({
   const [tl, tc] = sensors ? tempLevel(sensors.temp_c) : ["—", "#8fb0be"];
   const warn = sensors
     ? [
-        sensors.temp_c >= 28 && "Chaleur : l'herbier supporte mal plus de ~28 °C",
-        sensors.ph < 7.9 && "Eau acide (pH bas)",
-        sensors.phos > 0.4 && "Phosphates élevés",
-        sensors.turb > 12 && "Turbidité anormale",
-        sensors.hc > 1 && "Hydrocarbures détectés",
-        sensors.plast > 5 && "Plastiques détectés",
-      ].filter(Boolean)
+      sensors.temp_c >= 28 && "Chaleur : l'herbier supporte mal plus de ~28 °C",
+      sensors.ph < 7.9 && "Eau acide (pH bas)",
+      sensors.phos > 0.4 && "Phosphates élevés",
+      sensors.turb > 12 && "Turbidité anormale",
+      sensors.hc > 1 && "Hydrocarbures détectés",
+      sensors.plast > 5 && "Plastiques détectés",
+    ].filter(Boolean)
     : [];
   const rows = sensors
     ? [
-        ["pH", sensors.ph.toFixed(2), sensors.ph < 7.9],
-        ["Turbidité", `${sensors.turb.toFixed(1)} NTU`, sensors.turb > 12],
-        ["Phosphates", `${sensors.phos.toFixed(2)} mg/L`, sensors.phos > 0.4],
-        ["Hydrocarbures", `${sensors.hc.toFixed(1)} ppm`, sensors.hc > 1],
-        ["Plastiques", `${Math.round(sensors.plast)} /m³`, sensors.plast > 5],
-      ]
+      ["pH", sensors.ph.toFixed(2), sensors.ph < 7.9],
+      ["Turbidité", `${sensors.turb.toFixed(1)} NTU`, sensors.turb > 12],
+      ["Phosphates", `${sensors.phos.toFixed(2)} mg/L`, sensors.phos > 0.4],
+      ["Hydrocarbures", `${sensors.hc.toFixed(1)} ppm`, sensors.hc > 1],
+      ["Plastiques", `${Math.round(sensors.plast)} /m³`, sensors.plast > 5],
+    ]
     : [];
   const tPct = sensors ? max(0, min(100, ((sensors.temp_c - 20) / 14) * 100)) : 0;
 
