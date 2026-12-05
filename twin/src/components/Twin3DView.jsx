@@ -96,6 +96,13 @@ const TINT = {
   dead_matte: [[0.46, 0.35, 0.24], 0.85],
   disinfected: [[0.14, 0.84, 0.86], 0.35],
 };
+const PLATE_TINTS = [
+  [1, 0.55, 0.38],
+  [1, 0.42, 0.5],
+  [0.92, 0.78, 0.55],
+  [0.55, 0.85, 0.8],
+  [0.85, 0.5, 0.8],
+];
 const STATUS_FR = { healthy: "Sain", infected: "Contaminé", dead_matte: "Matte morte", disinfected: "Traité" };
 const hash = (id) => {
   let h = 0;
@@ -171,11 +178,31 @@ void main(){
   gl_FragColor = vec4(mix(c, fogColor, f), 1.0);
 }`;
 
-function makeBladeMat(name, scene, sway) {
+/* Posidonia leaf shader: pale midrib, fine parallel veins, darker margins, sun-bleached brown tips */
+Effect.ShadersStore.posiFragmentShader = `precision highp float;
+varying vec2 vUv; varying vec4 vCol; varying float vDist; varying float vFlag;
+uniform vec3 fogColor; uniform float fogDensity;
+void main(){
+  float x = vUv.x;
+  float h = clamp(vUv.y, 0.0, 1.2);
+  float edge = smoothstep(0.0, 0.2, x) * smoothstep(1.0, 0.8, x);
+  float mid = exp(-pow((x - 0.5) * 9.0, 2.0));
+  float veins = 0.5 + 0.5 * sin(x * 52.0);
+  vec3 c = vCol.rgb * (0.32 + 0.85 * h);
+  c *= 0.72 + 0.28 * edge;
+  c *= 0.93 + 0.07 * veins;
+  c += vec3(0.07, 0.12, 0.03) * mid * (0.4 + h);
+  float tip = smoothstep(0.74, 1.06, h);
+  c = mix(c, vec3(0.44, 0.35, 0.15) * (0.6 + 0.4 * h), tip * 0.45);
+  float f = clamp(1.0 - exp(-fogDensity * fogDensity * vDist * vDist), 0.0, 1.0);
+  gl_FragColor = vec4(mix(c, fogColor, f), 1.0);
+}`;
+
+function makeBladeMat(name, scene, sway, frag = "blade") {
   const m = new ShaderMaterial(
     name,
     scene,
-    { vertex: "blade", fragment: "blade" },
+    { vertex: "blade", fragment: frag },
     {
       attributes: ["position", "uv", "color", "instanceColor", "world0", "world1", "world2", "world3"],
       uniforms: ["viewProjection", "view", "time", "fogColor", "fogDensity", "sway"],
@@ -298,8 +325,8 @@ function makeKelpMesh(scene) {
   return m;
 }
 
-/* Posidonia oceanica tuft (like the infographic): a dense fan of broad strap leaves that arch outward,
-   with a pale yellow-green sheath at the base and a lighter central vein. Unit height ~1. */
+/* Posidonia oceanica tuft: ~20 long ribbon leaves in a fan. Young inner leaves are tall and upright,
+   old outer leaves are shorter and droop outward; pale sheaths at the base. Unit height ~1. */
 function makePosidoniaMesh(scene) {
   const pos = [],
     uv = [],
@@ -311,34 +338,35 @@ function makePosidoniaMesh(scene) {
     col.push(c[0], c[1], c[2], 0);
     return pos.length / 3 - 1;
   };
-  const NLEAF = 12,
-    SEG = 9;
+  const NLEAF = 20,
+    SEG = 7;
   for (let i = 0; i < NLEAF; i++) {
-    const a = i * 2.399 + 0.3,
+    const ring = i / (NLEAF - 1),
+      a = i * 2.399 + 0.3,
       dx = cos(a),
       dz = sin(a),
       sx = -dz,
       sz = dx,
-      lean = 0.1 + 0.42 * rnd(i, 1),
-      Lh = 0.72 + 0.38 * rnd(i, 2),
-      curl = 0.5 + rnd(i, 3);
+      lean = 0.05 + 0.5 * Math.pow(ring, 1.3) + 0.08 * rnd(i, 1),
+      Lh = 1.14 - 0.46 * ring + 0.12 * rnd(i, 2),
+      curl = 0.5 + rnd(i, 3),
+      halfW = 0.026 + 0.01 * rnd(i, 4),
+      old = ring > 0.62 ? (ring - 0.62) / 0.38 : 0;
     let prev = null;
     for (let k = 0; k <= SEG; k++) {
       const t = k / SEG,
-        y = t * Lh,
-        off = lean * Math.pow(t, 1.7) * Lh + 0.03,
-        wig = 0.01 * sin(t * 5 * curl + i * 1.7);
-      const cx = dx * off + sx * wig,
-        cz = dz * off + sz * wig;
-      const hw = 0.05 * (0.55 + 0.45 * min(1, t * 6)) * Math.sqrt(max(0.04, 1 - Math.pow(t, 6)));
-      const sheath = t < 0.14;
-      const edge = sheath ? [2.6, 1.5, 1.1] : [0.78, 0.95, 0.74];
-      const mid = sheath ? [2.9, 1.7, 1.3] : [1.25, 1.32, 0.95];
-      const L = vtx(cx - sx * hw, y, cz - sz * hw, 0, edge),
-        Mi = vtx(cx, y + 0.004, cz, 0.5, mid),
-        Rr = vtx(cx + sx * hw, y, cz + sz * hw, 1, edge);
-      if (prev) idx.push(prev[0], prev[1], L, prev[1], Mi, L, prev[1], prev[2], Mi, prev[2], Rr, Mi);
-      prev = [L, Mi, Rr];
+        y = Lh * t - 0.28 * ring * Math.pow(t, 3) * Lh,
+        off = lean * Math.pow(t, 1.6) * Lh + 0.025,
+        wig = 0.012 * sin(t * 5 * curl + i * 1.7),
+        cx = dx * off + sx * wig,
+        cz = dz * off + sz * wig,
+        hw = halfW * (0.7 + 0.3 * min(1, t * 5)) * Math.sqrt(max(0.03, 1 - Math.pow(t, 7))),
+        sheath = t < 0.12,
+        c = sheath ? [2.3, 1.7, 1.25] : [0.92, 1.0 - 0.18 * old, 0.82 - 0.4 * old];
+      const L = vtx(cx - sx * hw, y, cz - sz * hw, 0, c),
+        Rr = vtx(cx + sx * hw, y, cz + sz * hw, 1, c);
+      if (prev) idx.push(prev[0], prev[1], L, prev[1], Rr, L);
+      prev = [L, Rr];
     }
   }
   const m = new Mesh("posidonia", scene),
@@ -405,7 +433,7 @@ function makeCoralMesh(scene) {
           yT + 0.07 * rr - 0.12 * rr * rr + (0.045 * sin(a * 7 + t * 1.7) + 0.025 * sin(a * 13 + t * 0.9)) * rr;
         pos.push(cos(a) * rad, y, sin(a) * rad);
         const tt = 1 - t * 0.08;
-        col.push((0.42 + 0.38 * rr) * tt, (0.56 + 0.34 * rr) * tt, (0.5 + 0.32 * rr) * tt, 1);
+        col.push((0.66 + 0.34 * rr) * tt, (0.66 + 0.34 * rr) * tt, (0.66 + 0.34 * rr) * tt, 1);
       }
     }
     for (let r = 0; r < RR; r++)
@@ -424,7 +452,7 @@ function makeCoralMesh(scene) {
       const a = (s / 8) * PI * 2,
         rad = 0.09 * (1 - 0.3 * j);
       pos.push(cos(a) * rad, j * top, sin(a) * rad);
-      col.push(0.4, 0.45, 0.4, 1);
+      col.push(0.55, 0.5, 0.45, 1);
     }
   for (let s = 0; s < 8; s++) {
     const a = cb + s,
@@ -453,6 +481,178 @@ function makeCoralMesh(scene) {
   m.isPickable = false;
   m.isVisible = false;
   return m;
+}
+
+/* ---------- Reef builders (merged geometry with baked vertex colours; instance colour tints them) ---------- */
+const geoBuf = () => ({ pos: [], idx: [], col: [] });
+const gVtx = (g, x, y, z, c) => {
+  g.pos.push(x, y, z);
+  g.col.push(c[0], c[1], c[2], 1);
+  return g.pos.length / 3 - 1;
+};
+const v3cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const v3norm = (a) => {
+  const l = Math.hypot(a[0], a[1], a[2]) || 1e-6;
+  return [a[0] / l, a[1] / l, a[2] / l];
+};
+const mixC = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+/* tapered, optionally bumpy tube from a to b */
+function gFrustum(g, a, b, r0, r1, seg, c0, c1, cap, rings = 1, bump = 0) {
+  const dx = b[0] - a[0],
+    dy = b[1] - a[1],
+    dz = b[2] - a[2],
+    d = v3norm([dx, dy, dz]),
+    u = v3norm(v3cross(d, Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])),
+    v = v3cross(d, u),
+    rowsIdx = [];
+  for (let j = 0; j <= rings; j++) {
+    const t = j / rings,
+      r = (r0 + (r1 - r0) * t) * (1 + bump * sin(t * PI * 3)),
+      c = mixC(c0, c1, t),
+      row = [];
+    for (let s = 0; s < seg; s++) {
+      const th = (s / seg) * PI * 2,
+        co = cos(th) * r,
+        si = sin(th) * r;
+      row.push(
+        gVtx(g, a[0] + dx * t + u[0] * co + v[0] * si, a[1] + dy * t + u[1] * co + v[1] * si, a[2] + dz * t + u[2] * co + v[2] * si, c)
+      );
+    }
+    rowsIdx.push(row);
+  }
+  for (let j = 0; j < rings; j++)
+    for (let s = 0; s < seg; s++) {
+      const s2 = (s + 1) % seg,
+        A = rowsIdx[j][s],
+        B = rowsIdx[j][s2],
+        C = rowsIdx[j + 1][s],
+        D = rowsIdx[j + 1][s2];
+      g.idx.push(A, C, B, B, C, D);
+    }
+  if (cap) {
+    const ct = gVtx(g, b[0], b[1], b[2], c1),
+      top = rowsIdx[rings];
+    for (let s = 0; s < seg; s++) g.idx.push(top[s], ct, top[(s + 1) % seg]);
+  }
+}
+function gSphere(g, cx, cy, cz, r, c, la = 4, lo = 7) {
+  const base = g.pos.length / 3;
+  for (let i = 0; i <= la; i++) {
+    const ph = (i / la) * PI;
+    for (let j = 0; j < lo; j++) {
+      const th = (j / lo) * PI * 2;
+      gVtx(g, cx + r * sin(ph) * cos(th), cy + r * cos(ph), cz + r * sin(ph) * sin(th), c);
+    }
+  }
+  for (let i = 0; i < la; i++)
+    for (let j = 0; j < lo; j++) {
+      const a = base + i * lo + j,
+        b = base + i * lo + ((j + 1) % lo),
+        c2 = base + (i + 1) * lo + j,
+        d = base + (i + 1) * lo + ((j + 1) % lo);
+      g.idx.push(a, c2, b, b, c2, d);
+    }
+}
+function finishCoral(name, g, scene) {
+  const nrm = [];
+  VertexData.ComputeNormals(g.pos, g.idx, nrm);
+  const m = new Mesh(name, scene),
+    vd = new VertexData();
+  vd.positions = g.pos;
+  vd.indices = g.idx;
+  vd.colors = g.col;
+  vd.normals = nrm;
+  vd.applyToMesh(m);
+  const mt = new StandardMaterial(name + "Mat", scene);
+  mt.diffuseColor = new Color3(1, 1, 1);
+  mt.specularColor = new Color3(0.12, 0.14, 0.14);
+  mt.emissiveColor = new Color3(0.1, 0.1, 0.1);
+  mt.backFaceCulling = false;
+  mt.twoSidedLighting = true;
+  m.material = mt;
+  m.alwaysSelectAsActiveMesh = true;
+  m.isPickable = false;
+  m.isVisible = false;
+  return m;
+}
+
+/* Orange tube sponge: a cluster of hollow, bumpy chimneys (like the big sponge in the reef reference) */
+function makeTubeSpongeMesh(scene) {
+  const g = geoBuf(),
+    N = 8;
+  for (let i = 0; i < N; i++) {
+    const a = i * 2.399 + 0.4,
+      dist = i === 0 ? 0 : 0.16 + 0.2 * rnd(i, 1) * (0.6 + (0.4 * i) / N),
+      x = cos(a) * dist,
+      z = sin(a) * dist,
+      h = i === 0 ? 1 : 0.35 + 0.55 * rnd(i, 2),
+      r0 = 0.1 + 0.07 * rnd(i, 3),
+      lean = (rnd(i, 4) - 0.5) * 0.12,
+      top = [x + lean * h, h, z + lean * h * 0.6],
+      r1 = r0 * 0.85;
+    gFrustum(g, [x, -0.05, z], top, r0 * 1.15, r1, 10, [0.78, 0.44, 0.15], [1.0, 0.72, 0.34], false, 6, 0.06);
+    // hollow funnel inside the rim
+    gFrustum(g, top, [top[0], h - 0.3 * h, top[2]], r1 * 0.97, r1 * 0.55, 10, [1.0, 0.8, 0.45], [0.3, 0.12, 0.05], true, 2, 0);
+  }
+  return finishCoral("tubeSponge", g, scene);
+}
+
+/* Branching coral: purple fingers with cyan tips (staghorn style) */
+function makeBranchCoralMesh(scene) {
+  const g = geoBuf(),
+    purple = [0.52, 0.27, 0.78],
+    deep = [0.36, 0.17, 0.6],
+    cyan = [0.45, 0.92, 0.98];
+  const perturb = (d, ang, phi) => {
+    const u = v3norm(v3cross(d, Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])),
+      v = v3cross(d, u),
+      c = cos(ang),
+      s = sin(ang);
+    const n = [0, 1, 2].map((k) => d[k] * c + (u[k] * cos(phi) + v[k] * sin(phi)) * s);
+    n[1] += 0.22;
+    return v3norm(n);
+  };
+  const grow = (p, d, len, r, depth, seed) => {
+    const end = [p[0] + d[0] * len, p[1] + d[1] * len, p[2] + d[2] * len],
+      leaf = depth === 0;
+    gFrustum(g, p, end, r, leaf ? r * 0.75 : r * 0.64, 6, depth > 1 ? deep : purple, leaf ? cyan : purple, leaf, 2, 0.05);
+    if (leaf) {
+      gSphere(g, end[0], end[1], end[2], r * 0.95, cyan, 3, 6);
+      return;
+    }
+    const nb = depth >= 3 ? 3 : 2;
+    for (let k = 0; k < nb; k++)
+      grow(
+        end,
+        perturb(d, 0.45 + 0.45 * rnd(seed, k), (k / nb) * PI * 2 + rnd(seed, k + 5) * 2),
+        len * (0.66 + 0.15 * rnd(seed, k + 9)),
+        r * 0.72,
+        depth - 1,
+        seed * 3.1 + k + 1
+      );
+  };
+  for (let t = 0; t < 3; t++) {
+    const a = t * 2.1;
+    grow([cos(a) * 0.1, -0.02, sin(a) * 0.1], perturb([0, 1, 0], 0.22 + 0.2 * t, a), 0.34, 0.1, 3, t + 1);
+  }
+  return finishCoral("branchCoral", g, scene);
+}
+
+/* Bubble / grape coral: a dome of glossy blue spheres */
+function makeBubbleCoralMesh(scene) {
+  const g = geoBuf(),
+    N = 26;
+  gFrustum(g, [0, -0.05, 0], [0, 0.2, 0], 0.1, 0.34, 8, [0.2, 0.22, 0.5], [0.2, 0.22, 0.5], false, 1, 0);
+  for (let i = 0; i < N; i++) {
+    const a = i * 2.399,
+      ring = Math.sqrt((i + 0.5) / N),
+      x = cos(a) * ring * 0.5,
+      z = sin(a) * ring * 0.5,
+      y = 0.14 + 0.38 * (1 - ring * ring) + 0.05 * rnd(i, 1),
+      r = 0.085 + 0.06 * rnd(i, 2);
+    gSphere(g, x, y, z, r, mixC([0.2, 0.28, 0.8], [0.78, 0.88, 1.0], rnd(i, 3) * 0.8), 4, 7);
+  }
+  return finishCoral("bubbleCoral", g, scene);
 }
 
 /* Lumpy rock */
@@ -1092,7 +1292,7 @@ function Twin3DView({
     // Seagrass + kelp materials / meshes (thin instances)
     const bm = makeBladeMat("bladeMat", scene, 0.42);
     const km = makeBladeMat("kelpMat", scene, 0.13);
-    const pm = makeBladeMat("posiMat", scene, 0.2);
+    const pm = makeBladeMat("posiMat", scene, 0.2, "posi");
     R.bladeMats = [bm, km, pm];
     R.posi = makePosidoniaMesh(scene);
     R.posi.material = pm;
@@ -1106,6 +1306,9 @@ function Twin3DView({
 
     // Decor meshes (instanced): plate corals, rocks, boulders, urchins, fish
     R.coralMesh = makeCoralMesh(scene);
+    R.tubeMesh = makeTubeSpongeMesh(scene);
+    R.branchMesh = makeBranchCoralMesh(scene);
+    R.bubbleMesh = makeBubbleCoralMesh(scene);
     R.rockMesh = makeRockMesh(scene);
     R.boulderMesh = makeBoulderMesh(scene);
     R.urchinMesh = makeUrchinMesh(scene);
@@ -1660,6 +1863,20 @@ function Twin3DView({
             s.r
           )
         );
+        const nearClumps = (R.clumps || [])
+          .map((cl) => ({ cl, d: hypot(dp.x - cl.x, dp.y - (cl.y + 6), dp.z - cl.z) }))
+          .filter((o) => o.d < 450 + o.cl.r && dp.y < 130)
+          .sort((a, b) => a.d - b.d)
+          .slice(0, 2);
+        nearClumps.forEach(({ cl, d }) =>
+          found.push({
+            id: "C" + cl.id,
+            label: `posidonia ${cl.conf.toFixed(2)}`,
+            c: [0.18, 0.92, 0.32],
+            pos: new Vector3(cl.x, cl.y + 6, cl.z),
+            d,
+          })
+        );
         const T = tel?.temp_c ?? sim.temp_c;
         if (T >= 28 && dp.y < 8)
           found.push({
@@ -1714,7 +1931,10 @@ function Twin3DView({
 
     const onResize = () => engine.resize();
     window.addEventListener("resize", onResize);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(onResize) : null;
+    if (ro) ro.observe(canvas);
     return () => {
+      if (ro) ro.disconnect();
       window.removeEventListener("resize", onResize);
       pipe.dispose();
       scene.dispose();
@@ -1994,36 +2214,99 @@ function Twin3DView({
         R.blades.thinInstanceRefreshBoundingInfo(false);
       }
 
-      /* ---- Posidonia oceanica tufts (broad arching leaves on thick rhizomes), mixed in with the seagrass ---- */
-      const posi = [];
+      /* ---- Posidonia oceanica tufts: dense clumps inside every meadow + cushion regroupements ---- */
+      const posi = [],
+        amb = [],
+        clumps = [];
+      const POSI_CAP = 4200;
+      const addTuft = (x, z, seed, hf, tint, heat, dead, yMin = -120, yMax = -2) => {
+        if (posi.length >= POSI_CAP) return;
+        const y = tY(x, z);
+        if (y == null || y > yMax || y < yMin) return;
+        posi.push({ x, y, z, h: (16 + 9 * rnd(seed, 13)) * hf, yaw: rnd(seed, 17) * PI * 2, v: rnd(seed, 19), tint, heat, dead });
+      };
       if (showMeadows) {
         near.slice(0, 100).forEach((s) => {
           const hs = hash(s.id) + 7,
-            n = max(4, min(10, Math.round(s.r / 12))),
+            n = max(10, min(30, Math.round(s.r / 5))),
             tint = TINT[s.status],
             heat = max(0, min(1, (s.T - 28) / 4)),
-            hf = s.status === "dead_matte" ? 0.4 : s.status === "infected" ? 0.8 : 1;
-          for (let i = 0; i < n && posi.length < 900; i++) {
+            hf = s.status === "dead_matte" ? 0.4 : s.status === "infected" ? 0.8 : 1,
+            dead = s.status === "dead_matte";
+          for (let i = 0; i < n; i++) {
             const a = rnd(hs, i + 3) * PI * 2,
               rr = s.r * 0.95 * Math.sqrt(rnd(hs, i + 9)),
               x = s.x + cos(a) * rr,
               z = s.z + sin(a) * rr,
-              y = tY(x, z) ?? s.y;
-            if (y > -2) continue;
-            posi.push({
-              x,
-              y,
-              z,
-              h: (16 + 8 * rnd(hs, i + 13)) * hf,
-              yaw: rnd(hs, i + 17) * PI * 2,
-              v: rnd(hs, i + 19),
-              tint,
-              heat,
-              dead: s.status === "dead_matte",
-            });
+              clump = 1 + Math.floor(2 * rnd(hs, i + 23));
+            for (let k = 0; k < clump; k++)
+              addTuft(x + (rnd(hs, i * 5 + k + 31) - 0.5) * 5, z + (rnd(hs, i * 5 + k + 41) - 0.5) * 5, hs * 7 + i * 3.7 + k, hf, tint, heat, dead);
           }
         });
+        // Dense Posidonia cushion regroupements (main mound + satellite clump like real drone imagery)
+        const GC = 150,
+          gx0 = Math.floor((f.x - 560) / GC),
+          gx1 = Math.floor((f.x + 560) / GC),
+          gz0 = Math.floor((f.z - 560) / GC),
+          gz1 = Math.floor((f.z + 560) / GC);
+        for (let cx = gx0; cx <= gx1; cx++)
+          for (let cz = gz0; cz <= gz1; cz++) {
+            if (rnd(cx * 3.1, cz * 2.3) > 0.42) continue;
+            const mx = (cx + 0.15 + 0.7 * rnd(cx, cz + 5)) * GC,
+              mz = (cz + 0.15 + 0.7 * rnd(cx + 5, cz)) * GC,
+              g0 = tY(mx, mz);
+            if (g0 == null || g0 > -5 || g0 < -75) continue;
+            const mr = 8 + 5 * rnd(cx + 2, cz + 3),
+              sd = cx * 197 + cz * 31;
+            amb.push({ x: mx, z: mz, r: mr });
+            clumps.push({ id: `${cx}_${cz}_m`, x: mx, y: g0, z: mz, r: mr + 6, conf: 0.88 + 0.1 * rnd(sd, 9) });
+            const cnt = 28 + Math.floor(18 * rnd(sd, 4));
+            for (let i = 0; i < cnt; i++) {
+              const a = rnd(sd, i + 1) * PI * 2,
+                rr = mr * Math.pow(rnd(sd, i + 2), 0.75);
+              addTuft(mx + cos(a) * rr, mz + sin(a) * rr, sd * 3 + i * 1.7, 1.05, null, 0, false, -75, -4);
+            }
+            // Small satellite clump beside the main mound
+            const sa = rnd(sd, 20) * PI * 2,
+              sdx = mr + 9 + 7 * rnd(sd, 21),
+              sx = mx + cos(sa) * sdx,
+              sz = mz + sin(sa) * sdx,
+              sg = tY(sx, sz);
+            if (sg != null && sg <= -5 && sg >= -75) {
+              const sr = 2.8 + 1.8 * rnd(sd, 22);
+              clumps.push({ id: `${cx}_${cz}_s`, x: sx, y: sg, z: sz, r: sr + 4, conf: 0.56 + 0.24 * rnd(sd, 23) });
+              for (let i = 0; i < 8; i++) {
+                const a = rnd(sd, 40 + i) * PI * 2,
+                  rr = sr * Math.sqrt(rnd(sd, 60 + i));
+                addTuft(sx + cos(a) * rr, sz + sin(a) * rr, sd * 5 + i, 0.82, null, 0, false, -75, -4);
+              }
+            }
+          }
+        // ambient healthy meadows (deterministic grid, only in the Posidonia depth range)
+        const MC = 240,
+          mx0 = Math.floor((f.x - 700) / MC),
+          mx1 = Math.floor((f.x + 700) / MC),
+          mz0 = Math.floor((f.z - 700) / MC),
+          mz1 = Math.floor((f.z + 700) / MC);
+        for (let cx = mx0; cx <= mx1; cx++)
+          for (let cz = mz0; cz <= mz1; cz++) {
+            if (rnd(cx * 2.7, cz * 1.3) > 0.28) continue;
+            const mx = (cx + rnd(cx, cz + 3)) * MC,
+              mz = (cz + rnd(cx + 3, cz)) * MC,
+              mr = 35 + 45 * rnd(cx + 1, cz + 1),
+              g0 = tY(mx, mz);
+            if (g0 == null || g0 > -8 || g0 < -60) continue;
+            amb.push({ x: mx, z: mz, r: mr });
+            const cnt = 28 + Math.floor(32 * rnd(cx + 2, cz + 2)),
+              sd = cx * 131 + cz * 17;
+            for (let i = 0; i < cnt; i++) {
+              const a = rnd(sd, i + 1) * PI * 2,
+                rr = mr * Math.pow(rnd(sd, i + 2), 0.7);
+              addTuft(mx + cos(a) * rr, mz + sin(a) * rr, sd * 3 + i * 1.7, 1, null, 0, false, -60, -6);
+            }
+          }
       }
+      R.clumps = clumps;
       R.posi.isVisible = posi.length > 0;
       R.rhizome.isVisible = posi.length > 0;
       if (posi.length) {
@@ -2195,7 +2478,7 @@ function Twin3DView({
       const addBoulder = (x, z, seed, big) => {
         if (B.length >= 90) return;
         // keep clear of seagrass meadows
-        if (near.some((s) => hypot(x - s.x, z - s.z) < s.r * 1.3)) return;
+        if (near.some((s) => hypot(x - s.x, z - s.z) < s.r * 1.3) || amb.some((m) => hypot(x - m.x, z - m.z) < m.r * 1.25)) return;
         const g = tY(x, z);
         if (g == null || g > -8 || g < -105) return;
         const w = big ? 18 + 22 * rnd(seed, 1) : 8 + 10 * rnd(seed, 1);
@@ -2286,8 +2569,36 @@ function Twin3DView({
       }
 
       /* ---- Plate corals + urchins (scattered + the ones sitting on boulders) ---- */
-      const corals = [...bCorals],
+      const corals = [],
         urchins = [...bUrchins];
+      const gardens = { tube: [], branch: [], bubble: [], plate: corals };
+      // coral crowns on boulders get a random reef type
+      bCorals.forEach((c) => (c.v < 0.35 ? gardens.plate : c.v < 0.55 ? gardens.tube : c.v < 0.8 ? gardens.branch : gardens.bubble).push(c));
+      // coral gardens at the foot of boulders (kept clear of the seagrass meadows)
+      B.forEach((b) => {
+        if (rnd(b.seed, 300) > 0.7) return;
+        const n = 6 + Math.floor(8 * rnd(b.seed, 301));
+        for (let i = 0; i < n; i++) {
+          const a = rnd(b.seed, i + 310) * PI * 2,
+            rr = b.w * (0.55 + 0.9 * rnd(b.seed, i + 330)),
+            x = b.x + cos(a) * rr,
+            z = b.z + sin(a) * rr;
+          if (near.some((s) => hypot(x - s.x, z - s.z) < s.r * 1.15)) continue;
+          const y = tY(x, z);
+          if (y == null || y > -6 || y < -110) continue;
+          const t = rnd(b.seed, i + 350),
+            kind = t < 0.22 ? "tube" : t < 0.5 ? "branch" : t < 0.75 ? "plate" : "bubble";
+          if (gardens[kind].length >= 220) continue;
+          gardens[kind].push({
+            x,
+            y,
+            z,
+            sc: kind === "plate" ? 4 + 6 * rnd(b.seed, i + 360) : kind === "tube" ? 6 + 8 * rnd(b.seed, i + 360) : 5 + 6 * rnd(b.seed, i + 360),
+            yaw: rnd(b.seed, i + 370) * PI * 2,
+            v: rnd(b.seed, i + 380),
+          });
+        }
+      });
       near.slice(0, 36).forEach((s) => {
         const hs = hash(s.id);
         for (let i = 0; i < 2; i++) {
@@ -2319,11 +2630,32 @@ function Twin3DView({
           V2.set(c.x, c.y - 0.3, c.z);
           Matrix.ComposeToRef(V1, Q, V2, M);
           M.copyToArray(ms, i * 16);
-          const k = 0.8 + 0.35 * c.v;
-          cs.set([k * (0.9 + 0.12 * c.v), k, k * (0.92 - 0.1 * c.v), 1], i * 4);
+          const t = PLATE_TINTS[Math.floor(c.v * PLATE_TINTS.length) % PLATE_TINTS.length],
+            k = 0.85 + 0.3 * frac(c.v * 7.3);
+          cs.set([t[0] * k, t[1] * k, t[2] * k, 1], i * 4);
         });
         setInst(R.coralMesh, ms, cs);
       }
+      const fillCoral = (mesh, list, tints) => {
+        mesh.isVisible = list.length > 0;
+        if (!list.length) return;
+        const ms = new Float32Array(list.length * 16),
+          cs = new Float32Array(list.length * 4);
+        list.forEach((c, i) => {
+          V1.set(c.sc, c.sc * (0.85 + 0.4 * c.v), c.sc);
+          Quaternion.FromEulerAnglesToRef((c.v - 0.5) * 0.12, c.yaw, (c.v - 0.5) * 0.1, Q);
+          V2.set(c.x, c.y - 0.3, c.z);
+          Matrix.ComposeToRef(V1, Q, V2, M);
+          M.copyToArray(ms, i * 16);
+          const t = tints[Math.floor(c.v * tints.length) % tints.length],
+            k = 0.88 + 0.25 * frac(c.v * 7.3);
+          cs.set([t[0] * k, t[1] * k, t[2] * k, 1], i * 4);
+        });
+        setInst(mesh, ms, cs);
+      };
+      fillCoral(R.tubeMesh, gardens.tube, [[1, 0.9, 0.78], [1, 1, 1], [0.95, 1, 0.9]]);
+      fillCoral(R.branchMesh, gardens.branch, [[1, 1, 1], [1.1, 0.78, 0.92], [0.85, 0.95, 1.1]]);
+      fillCoral(R.bubbleMesh, gardens.bubble, [[1, 1, 1], [0.8, 0.95, 1.05], [1.05, 0.85, 1.1]]);
       R.urchinMesh.isVisible = urchins.length > 0;
       if (urchins.length) {
         const ms = new Float32Array(urchins.length * 16),
@@ -2772,11 +3104,11 @@ const CSS = `
 .pg3d-bar.top{top:0}.pg3d-bar.bottom{bottom:0}.pg3d-bar.on{height:6%}
 .pg3d-ret{position:absolute;left:0;top:0;width:0;height:0;z-index:9;pointer-events:none;opacity:0}
 .pg3d-ret::before{content:"";position:absolute;left:-20px;top:-20px;width:40px;height:40px;border:1.5px solid var(--c);border-radius:4px;box-shadow:0 0 12px var(--c)}
-.pg3d-ret span{position:absolute;left:26px;top:-10px;white-space:nowrap;font-size:11px;font-weight:600;color:var(--c);background:rgba(5,14,20,.92);padding:2px 7px;border-radius:5px;border:1px solid var(--c)}
+.pg3d-ret span{position:absolute;left:26px;top:-10px;white-space:nowrap;font-size:11px;font-weight:600;color:var(--c);background:rgba(4,34,44,.9);padding:2px 7px;border-radius:5px;border:1px solid var(--c)}
 .pg3d-right{max-height:calc(100% - 28px);overflow-y:auto;position:absolute;top:14px;right:14px;width:280px;display:flex;flex-direction:column;gap:10px;z-index:10}
 .pg3d-temp{display:flex;align-items:baseline;justify-content:space-between}
 .pg3d-temp small{font-size:12px;color:var(--text-muted)}
-.pg3d-gauge{position:relative;height:6px;border-radius:3px;background:linear-gradient(90deg,#34d399 0 43%,#f59e0b 43% 57%,#f97316 57% 71%,#ef4444 71%)}
+.pg3d-gauge{position:relative;height:6px;border-radius:3px;background:linear-gradient(90deg,#3fd08a 0 43%,#f0b429 43% 57%,#f08a3c 57% 71%,#e5604d 71%)}
 .pg3d-gauge i{position:absolute;top:-4px;width:4px;height:14px;border-radius:2px;transform:translateX(-50%);box-shadow:0 0 8px currentColor;transition:left .4s}
 .pg3d-gauge b{position:absolute;top:0;width:1px;height:6px;background:rgba(0,0,0,.5)}
 .pg3d-rows{display:grid;gap:3px;margin-top:8px;font-size:12px}
@@ -2796,8 +3128,8 @@ const CSS = `
 .pg3d-gate.open{background:rgba(168,85,247,.25);border:1px solid #a855f7;color:#e9d5ff}
 .pg3d-gate.blocked{background:rgba(239,68,68,.25);border:1px solid #ef4444;color:#fecaca}
 .pg3d-ask{display:flex;align-items:center;gap:18px}
-.pg3d-pill{background:rgba(9,23,32,0.88);border:1px solid var(--border);box-shadow:0 6px 18px rgba(0,0,0,0.35)}
-.pg3d-drawer-bar{display:flex;align-items:center;justify-content:space-between;background:rgba(9,23,32,0.94);border:1px solid var(--border);border-radius:10px;padding:6px 10px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--cyan)}
+.pg3d-pill{background:rgba(6,52,64,.72)!important;backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.2)!important;color:#eaf8f6!important;box-shadow:0 8px 22px rgba(0,30,40,.35)}
+.pg3d-drawer-bar{display:flex;align-items:center;justify-content:space-between;background:rgba(6,52,64,.78);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.18);border-radius:12px;padding:6px 10px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--cyan)}
 .pg3d-close{display:inline-flex;align-items:center;justify-content:center;border:none;background:rgba(255,255,255,0.08);color:var(--text-main);border-radius:6px;width:22px;height:22px;cursor:pointer}
 .pg3d-close:hover{background:rgba(239,68,68,0.28);color:#fecaca}
 @media (prefers-reduced-motion:reduce){.pg3d-phase{animation:none}.pg3d-bar{transition:none}}

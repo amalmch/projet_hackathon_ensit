@@ -1,7 +1,7 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import { BBOX, ORIGIN, alertRadiusMeters } from "../constants/geo.js";
-import { Download, Layers, MapPin, Navigation, PlusCircle, ShieldAlert } from "lucide-react";
+import { Download, Layers, MapPin, Navigation, PlusCircle, ShieldAlert, SlidersHorizontal } from "lucide-react";
 
 const STATUS_META = {
   healthy: { label: "Herbier Sain (Interdit)", color: "#10b981" },
@@ -53,6 +53,7 @@ function buildGridGeoJSON() {
 }
 
 function PosidoniaMapView({
+  compact = false,
   telemetry,
   trail,
   alerts,
@@ -70,6 +71,7 @@ function PosidoniaMapView({
   const popupRef = useRef(null);
 
   const [statusFilter, setStatusFilter] = useState("all");
+  const [toolsOpen, setToolsOpen] = useState(!compact);
   const [showMask, setShowMask] = useState(true);
   const [basemap, setBasemap] = useState("satellite"); // "satellite" | "osm"
   const [pinMode, setPinMode] = useState(false);
@@ -78,6 +80,10 @@ function PosidoniaMapView({
   const pinModeRef = useRef(false);
   const flyModeRef = useRef(false);
   const newPinStatusRef = useRef("infected");
+
+  useEffect(() => {
+    setToolsOpen(!compact);
+  }, [compact]);
 
   useEffect(() => {
     pinModeRef.current = pinMode;
@@ -166,7 +172,7 @@ function PosidoniaMapView({
           {
             id: "bg-sea",
             type: "background",
-            paint: { "background-color": "#061620" },
+            paint: { "background-color": "#0a3a4a" },
           },
           {
             id: "satellite-basemap",
@@ -261,7 +267,7 @@ function PosidoniaMapView({
             type: "line",
             source: "droneTrail",
             paint: {
-              "line-color": "#34d399",
+              "line-color": "#5fe0a4",
               "line-width": 2.6,
               "line-opacity": 0.85,
             },
@@ -273,7 +279,7 @@ function PosidoniaMapView({
             paint: {
               "circle-radius": 7,
               "circle-color": ["get", "color"],
-              "circle-stroke-color": "#041016",
+              "circle-stroke-color": "#ffffff",
               "circle-stroke-width": 2,
             },
           },
@@ -335,28 +341,50 @@ function PosidoniaMapView({
       });
       if (features.length > 0) {
         const props = features[0].properties;
+        const lat = Number(props.lat);
+        const lon = Number(props.lon);
+        if (onSelectSiteForMission) {
+          onSelectSiteForMission({ ...props, lat, lon });
+        }
         if (popupRef.current) popupRef.current.remove();
 
-        const html = `
-          <div style="min-width:210px">
-            <div style="font-weight:700;font-size:13px;margin-bottom:4px">${props.name}</div>
-            <div style="font-size:11px;color:#38bdf8;font-family:monospace;margin-bottom:6px">
-              ${Number(props.lat).toFixed(6)}°N, ${Number(props.lon).toFixed(6)}°E
-            </div>
-            <div style="font-size:11px;color:#cbd5e1;margin-bottom:4px">
-              Statut: <b>${STATUS_META[props.status]?.label || props.status}</b><br/>
-              Surface: <b>${props.surf_ha} ha</b> · Profondeur: <b>${props.depth_m} m</b>
-            </div>
-            ${
-              props.infection_cause
-                ? `<div style="font-size:11px;color:#fca5a5;margin-top:4px">${props.infection_cause}</div>`
-                : ""
-            }
-          </div>
-        `;
+        const wrap = document.createElement("div");
+        wrap.style.minWidth = "210px";
+
+        const title = document.createElement("div");
+        title.style.cssText = "font-weight:700;font-size:13px;margin-bottom:4px";
+        title.textContent = props.name || "Herbier Posidonia";
+        wrap.appendChild(title);
+
+        const coords = document.createElement("div");
+        coords.style.cssText = "font-size:11px;color:#0e7490;font-family:monospace;margin-bottom:6px";
+        coords.textContent = `${lat.toFixed(6)}°N, ${lon.toFixed(6)}°E`;
+        wrap.appendChild(coords);
+
+        const meta = document.createElement("div");
+        meta.style.cssText = "font-size:11px;color:#33595f;margin-bottom:6px";
+        meta.innerHTML = `Statut: <b>${STATUS_META[props.status]?.label || props.status}</b><br/>Surface: <b>${props.surf_ha} ha</b> · Profondeur: <b>${props.depth_m} m</b>`;
+        wrap.appendChild(meta);
+
+        if (props.infection_cause) {
+          const cause = document.createElement("div");
+          cause.style.cssText = "font-size:11px;color:#a8392a;margin-bottom:6px";
+          cause.textContent = props.infection_cause;
+          wrap.appendChild(cause);
+        }
+
+        if (onFocusIn3D) {
+          const btn3d = document.createElement("button");
+          btn3d.className = "btn btn-primary sm";
+          btn3d.style.width = "100%";
+          btn3d.textContent = "Voir dans le Jumeau 3D";
+          btn3d.onclick = () => onFocusIn3D({ lat, lon });
+          wrap.appendChild(btn3d);
+        }
+
         popupRef.current = new maplibregl.Popup()
-          .setLngLat([Number(props.lon), Number(props.lat)])
-          .setHTML(html)
+          .setLngLat([lon, lat])
+          .setDOMContent(wrap)
           .addTo(map);
       }
     });
@@ -368,11 +396,15 @@ function PosidoniaMapView({
       map.getCanvas().style.cursor = pinModeRef.current ? "crosshair" : "";
     });
 
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => map.resize()) : null;
+    if (ro) ro.observe(container);
+
     return () => {
+      if (ro) ro.disconnect();
       map.remove();
       mapRef.current = null;
     };
-  }, [onSavePosidonia, onManualMoveDrone]);
+  }, [onSavePosidonia, onManualMoveDrone, onFocusIn3D, onSelectSiteForMission]);
 
   // Update cursor when pinMode or flyMode toggles
   useEffect(() => {
@@ -482,8 +514,8 @@ function PosidoniaMapView({
                 a.sev === "critique" || a.sev === "haute"
                   ? "#ef4444"
                   : a.sev === "moyenne"
-                  ? "#f59e0b"
-                  : "#38bdf8",
+                    ? "#f59e0b"
+                    : "#38bdf8",
             },
           })),
         });
@@ -579,7 +611,15 @@ function PosidoniaMapView({
 
       {/* Top-right Map Controls */}
       <div className="map-toolbar">
-        <div className="filter-bar">
+        <button
+          className={`btn ${toolsOpen ? "btn-primary" : ""}`}
+          onClick={() => setToolsOpen((v) => !v)}
+          title="Afficher / masquer les outils de la carte"
+        >
+          <SlidersHorizontal size={13} />
+          Outils de la carte
+        </button>
+        <div className="filter-bar" style={toolsOpen ? undefined : { display: "none" }}>
           {[
             ["all", "Tous"],
             ["healthy", "Sains"],
@@ -597,7 +637,7 @@ function PosidoniaMapView({
           ))}
         </div>
 
-        <div className="filter-bar">
+        <div className="filter-bar" style={toolsOpen ? undefined : { display: "none" }}>
           <select
             className="select-field"
             style={{ width: "auto" }}

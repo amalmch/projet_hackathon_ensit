@@ -1,9 +1,23 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Twin3DView from "./components/Twin3DView.jsx";
 import PosidoniaMapView from "./components/PosidoniaMapView.jsx";
 import SidebarPanel from "./components/SidebarPanel.jsx";
 import { BBOX, DRONE_CONFIG, ORIGIN, PROJECTION } from "./constants/geo.js";
-import { Box, Columns2, Map as MapIcon, MapPin, PanelRight, Play, Square } from "lucide-react";
+import {
+  Bell,
+  Box,
+  Crosshair,
+  Droplets,
+  Leaf,
+  LayoutDashboard,
+  Map as MapIcon,
+  MapPin,
+  Play,
+  ScanLine,
+  ShieldCheck,
+  Square,
+  Waves,
+} from "lucide-react";
 
 const INITIAL_TELEMETRY = {
   drone: {
@@ -25,7 +39,7 @@ const INITIAL_TELEMETRY = {
 
 export default function App() {
   // Two primary screens ("3d" | "map") plus optional "split" comparison mode
-  const [screen, setScreen] = useState("3d");
+  const [screen, setScreen] = useState("split");
   const [wsConnected, setWsConnected] = useState(false);
 
   const [telemetry, setTelemetry] = useState(INITIAL_TELEMETRY);
@@ -37,7 +51,8 @@ export default function App() {
   const [focusTarget, setFocusTarget] = useState(null);
   const [missionError, setMissionError] = useState("");
   const [demoRunning, setDemoRunning] = useState(false);
-  const [showSidebar, setShowSidebar] = useState(false);
+  const [sideTab, setSideTab] = useState("posidonia");
+  const [clock, setClock] = useState(() => new Date());
 
   // Active coastal geolocation key: automatically scans & saves Posidonia GPS coords
   const [autoGeolocate, setAutoGeolocate] = useState(true);
@@ -55,6 +70,21 @@ export default function App() {
   useEffect(() => {
     telemetryRef.current = telemetry;
   }, [telemetry]);
+
+  useEffect(() => {
+    const t = setInterval(() => setClock(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const kpi = useMemo(() => {
+    const c = { healthy: 0, bad: 0, done: 0 };
+    for (const p of posidoniaSites) {
+      if (p.status === "healthy") c.healthy++;
+      else if (p.status === "infected" || p.status === "dead_matte") c.bad++;
+      else if (p.status === "disinfected") c.done++;
+    }
+    return c;
+  }, [posidoniaSites]);
 
   const loadInitialData = useCallback(async () => {
     try {
@@ -188,7 +218,7 @@ export default function App() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(nextTelemetry),
-      }).catch(() => {});
+      }).catch(() => { });
     },
     []
   );
@@ -387,135 +417,261 @@ export default function App() {
     [loadInitialData]
   );
 
+  const RAIL = [
+    { id: "split", kind: "view", label: "Aperçu", Icon: LayoutDashboard },
+    { id: "3d", kind: "view", label: "Jumeau 3D", Icon: Box },
+    { id: "map", kind: "view", label: "Carte GPS", Icon: MapIcon },
+    { sep: true },
+    { id: "posidonia", kind: "tab", label: "Herbiers", Icon: Leaf },
+    { id: "alerts", kind: "tab", label: "Alertes", Icon: Bell, badge: alerts.length },
+    { id: "missions", kind: "tab", label: "Désinfection", Icon: Droplets },
+  ];
+
+  const onRail = (it) => (it.kind === "view" ? setScreen(it.id) : setSideTab(it.id));
+  const pressed = (it) => (it.kind === "view" ? screen === it.id : sideTab === it.id);
+
+  const show3d = screen === "3d" || screen === "split";
+  const showMap = screen === "map" || screen === "split";
+
+  const droneMode =
+    telemetry?.drone?.phase || (demoRunning ? "Démo vol + plongée en cours" : "Prêt · en attente d’une mission");
+
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div className="brand">
-          <div className="brand-badge">PG</div>
-          <div>
-            <div className="brand-title">PosidoniaGuard · Golfe de Gabès</div>
-            <div className="brand-sub">
-              Jumeau Numérique 3D &amp; Cartographie Géolocalisée des Herbiers
-            </div>
+    <div className="app">
+      {/* ---------- icon rail ---------- */}
+      <nav className="rail" aria-label="Sections">
+        <div className="logo" title="PosidoniaGuard">
+          <Waves size={24} />
+        </div>
+        {RAIL.map((it, i) =>
+          it.sep ? (
+            <div key={`sep${i}`} className="rail-sep" />
+          ) : (
+            <button
+              key={it.id}
+              className="rail-btn"
+              aria-pressed={pressed(it)}
+              onClick={() => onRail(it)}
+              title={it.label}
+            >
+              <it.Icon size={22} strokeWidth={1.8} />
+              {it.label}
+              {it.badge > 0 && <span className="rail-badge">{it.badge > 99 ? "99+" : it.badge}</span>}
+            </button>
+          )
+        )}
+        <div className="rail-foot">Golfe de Gabès</div>
+      </nav>
+
+      {/* ---------- top bar ---------- */}
+      <header className="top">
+        <div>
+          <h1>
+            Posidonia<em>Guard</em> · golfe de Gabès
+          </h1>
+          <p className="sub">Jumeau numérique 3D et cartographie géolocalisée des herbiers de Posidonie</p>
+        </div>
+        <div className="kpis">
+          <div className="kpi">
+            <span className="kpi-dot" style={{ background: "#35b274" }}>
+              <Leaf size={16} />
+            </span>
+            <b>{kpi.healthy}</b>
+            <span>Herbiers sains</span>
+          </div>
+          <div className="kpi">
+            <span className="kpi-dot" style={{ background: "#d6b25e" }}>
+              <ShieldCheck size={16} />
+            </span>
+            <b>{kpi.bad}</b>
+            <span>Contaminés</span>
+          </div>
+          <div className="kpi">
+            <span className="kpi-dot" style={{ background: "#2a9bd0" }}>
+              <Droplets size={16} />
+            </span>
+            <b>{kpi.done}</b>
+            <span>Désinfectés</span>
+          </div>
+          <div className="kpi">
+            <span className="kpi-dot" style={{ background: "#e0604b" }}>
+              <Bell size={16} />
+            </span>
+            <b>{alerts.length}</b>
+            <span>Alertes</span>
           </div>
         </div>
-
-        <nav className="screen-tabs" aria-label="Écrans principaux">
-          <button
-            className={`screen-tab ${screen === "3d" ? "active" : ""}`}
-            onClick={() => setScreen("3d")}
-          >
-            <Box size={15} />
-            Écran 1 · Jumeau 3D
-          </button>
-          <button
-            className={`screen-tab ${screen === "map" ? "active" : ""}`}
-            onClick={() => setScreen("map")}
-          >
-            <MapIcon size={15} />
-            Écran 2 · Carte Posidonia
-          </button>
-          <button
-            className={`screen-tab ${screen === "split" ? "active" : ""}`}
-            onClick={() => setScreen("split")}
-          >
-            <Columns2 size={15} />
-            Vue Double
-          </button>
-        </nav>
-
-        <div className="topbar-right">
-          <button
-            className={`btn ${autoGeolocate ? "btn-primary" : ""}`}
-            onClick={() => setAutoGeolocate((v) => !v)}
-            title="Activer/Désactiver la géolocalisation automatique le long de la côte de Gabès"
-          >
-            <MapPin size={13} />
-            Géoloc: {autoGeolocate ? "ACTIVE" : "OFF"}
-          </button>
-          <button
-            className={`btn ${demoRunning ? "btn-amber" : "btn-primary"}`}
-            onClick={handleToggleDemo}
-          >
-            {demoRunning ? <Square size={13} /> : <Play size={13} />}
-            {demoRunning ? "Arrêter Démo" : "Démo Vol + Plongée"}
-          </button>
-          <div className="status-pill">
-            <span className={`dot ${wsConnected ? "live" : "offline"}`} />
-            {wsConnected ? "WS /ws Connecté" : "WS En attente"}
-          </div>
-          <button
-            className={`btn ${showSidebar ? "btn-primary" : ""}`}
-            onClick={() => setShowSidebar((v) => !v)}
-            title="Afficher / Masquer le panneau Sites, Alertes & Missions"
-          >
-            <PanelRight size={13} />
-            {showSidebar ? "Masquer Panneau" : `Sites & Missions (${posidoniaSites.length})`}
-          </button>
+        <div className="chips">
+          <span className={`chip ${wsConnected ? "live" : ""}`}>
+            <i />
+            {wsConnected ? "Flux temps réel connecté" : "En attente du serveur"}
+          </span>
+          <span className="chip">
+            {clock.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+          </span>
         </div>
       </header>
 
-      <main className="workspace">
-        <div className={`stage-grid ${screen === "split" ? "split" : ""}`}>
-          {(screen === "3d" || screen === "split") && (
-            <section className="stage-pane" aria-label="Écran Jumeau 3D">
-              <Twin3DView
-                telemetry={telemetry}
-                trail={trail}
-                alerts={alerts}
-                posidoniaSites={posidoniaSites}
-                missions={missions}
-                focusTarget={focusTarget}
-                wsConnected={wsConnected}
-                autoGeolocate={autoGeolocate}
-                onToggleAutoGeolocate={() => setAutoGeolocate((v) => !v)}
-                onTriggerGeolocate={handleTriggerGeolocate}
-                onManualMoveDrone={handleManualMoveDrone}
-                lastGeolocEvent={lastGeolocEvent}
-              />
+      {/* ---------- centre ---------- */}
+      <main className="center">
+        <div className={`views ${screen === "split" ? "split" : ""}`}>
+          {showMap && (
+            <section className="card" aria-label="Carte géolocalisée Posidonia">
+              <div className="cardh">
+                <h2>
+                  <span className="ico">
+                    <MapIcon size={15} />
+                  </span>
+                  Carte GPS
+                </h2>
+                <small>Cliquez un herbier pour sa fiche</small>
+              </div>
+              <div className="fig on-dark">
+                <div className="fig-inner">
+                  <PosidoniaMapView
+                    compact={screen === "split"}
+                    telemetry={telemetry}
+                    trail={trail}
+                    alerts={alerts}
+                    posidoniaSites={posidoniaSites}
+                    missions={missions}
+                    onSavePosidonia={handleSavePosidonia}
+                    onSelectSiteForMission={(site) => setSelectedAlert(site)}
+                    onFocusIn3D={(loc) => {
+                      setFocusTarget({ ...loc, _ts: Date.now() });
+                      setScreen(screen === "split" ? "split" : "3d");
+                    }}
+                    onManualMoveDrone={handleManualMoveDrone}
+                    onTriggerGeolocate={handleTriggerGeolocate}
+                    focusTarget={focusTarget}
+                  />
+                </div>
+              </div>
+              <div className="legend">
+                <span><i style={{ background: "#10b981" }} />Herbier sain</span>
+                <span><i style={{ background: "#d9c79b" }} />Contaminé</span>
+                <span><i style={{ background: "#a08660" }} />Matte morte</span>
+                <span><i style={{ background: "#38bdf8" }} />Désinfecté</span>
+                <span><i style={{ background: "#a78bfa" }} />Mission</span>
+                <span><i style={{ background: "#fbbf24" }} />Drone</span>
+              </div>
             </section>
           )}
 
-          {(screen === "map" || screen === "split") && (
-            <section className="stage-pane" aria-label="Écran Carte Géolocalisée Posidonia">
-              <PosidoniaMapView
-                telemetry={telemetry}
-                trail={trail}
-                alerts={alerts}
-                posidoniaSites={posidoniaSites}
-                missions={missions}
-                onSavePosidonia={handleSavePosidonia}
-                onSelectSiteForMission={(site) => setSelectedAlert(site)}
-                onFocusIn3D={(loc) => {
-                  setFocusTarget({ ...loc, _ts: Date.now() });
-                  setScreen("3d");
-                }}
-                onManualMoveDrone={handleManualMoveDrone}
-                onTriggerGeolocate={handleTriggerGeolocate}
-                focusTarget={focusTarget}
-              />
+          {show3d && (
+            <section className="card" aria-label="Jumeau numérique 3D">
+              <div className="cardh">
+                <h2>
+                  <span className="ico">
+                    <Box size={15} />
+                  </span>
+                  Jumeau 3D · caméra du drone
+                </h2>
+                <small>Glisser : tourner · molette : zoom</small>
+              </div>
+              <div className="fig on-dark">
+                <div className="fig-inner">
+                  <Twin3DView
+                    telemetry={telemetry}
+                    trail={trail}
+                    alerts={alerts}
+                    posidoniaSites={posidoniaSites}
+                    missions={missions}
+                    focusTarget={focusTarget}
+                    wsConnected={wsConnected}
+                    autoGeolocate={autoGeolocate}
+                    onToggleAutoGeolocate={() => setAutoGeolocate((v) => !v)}
+                    onTriggerGeolocate={handleTriggerGeolocate}
+                    onManualMoveDrone={handleManualMoveDrone}
+                    lastGeolocEvent={lastGeolocEvent}
+                  />
+                </div>
+              </div>
+              <div className="legend">
+                <span><i style={{ background: "#0e8a45" }} />Posidonie</span>
+                <span><i style={{ background: "#86d84c" }} />Cymodocée</span>
+                <span><i style={{ background: "#ef8a3a" }} />Éponges et coraux</span>
+                <span><i style={{ background: "#d9c79b" }} />Herbier contaminé</span>
+                <span><i style={{ background: "#38bdf8" }} />Traité</span>
+              </div>
             </section>
           )}
         </div>
 
-        {showSidebar && (
-          <SidebarPanel
-            posidoniaSites={posidoniaSites}
-            alerts={alerts}
-            missions={missions}
-            selectedAlert={selectedAlert}
-            onSelectAlert={setSelectedAlert}
-            onFocusLocation={(loc) => setFocusTarget({ ...loc, _ts: Date.now() })}
-            onUpdatePosidoniaStatus={handleUpdatePosidoniaStatus}
-            onDeletePosidonia={handleDeletePosidonia}
-            onResetPosidonia={handleResetPosidonia}
-            onCreateMission={handleCreateMission}
-            onCompleteMission={handleCompleteMission}
-            onClose={() => setShowSidebar(false)}
-            missionError={missionError}
-          />
-        )}
+        <div className="scen">
+          <div className={`sc ${demoRunning ? "on" : ""}`}>
+            <h3>
+              <em>01</em> Démo vol + plongée
+            </h3>
+            <p>Le drone survole la côte puis plonge inspecter les herbiers, avec détections en direct.</p>
+            <button className={`btn ${demoRunning ? "btn-amber" : "btn-primary"}`} onClick={handleToggleDemo}>
+              {demoRunning ? <Square size={14} /> : <Play size={14} />}
+              {demoRunning ? "Arrêter la démo" : "Lancer la démo"}
+            </button>
+          </div>
+          <div className={`sc ${autoGeolocate ? "on" : ""}`}>
+            <h3>
+              <em>02</em> Géolocalisation auto
+            </h3>
+            <p>Enregistre automatiquement les coordonnées des herbiers rencontrés le long de la côte.</p>
+            <button className={`btn ${autoGeolocate ? "btn-primary" : ""}`} onClick={() => setAutoGeolocate((v) => !v)}>
+              <MapPin size={14} />
+              {autoGeolocate ? "Active" : "Désactivée"}
+            </button>
+          </div>
+          <div className="sc">
+            <h3>
+              <em>03</em> Scan GPS manuel
+            </h3>
+            <p>Géolocalise le point sous le drone maintenant. Raccourci clavier : touche G.</p>
+            <button className="btn" onClick={handleTriggerGeolocate}>
+              <ScanLine size={14} />
+              Scanner ici
+            </button>
+          </div>
+          <div className="sc">
+            <h3>
+              <em>04</em> Désinfection ciblée
+            </h3>
+            <p>Planifiez un épandage. Les herbiers sains restent protégés par la barrière de sécurité.</p>
+            <button
+              className="btn"
+              onClick={() => setSideTab("missions")}
+            >
+              <Crosshair size={14} />
+              Ouvrir les missions
+            </button>
+          </div>
+        </div>
+
+        <div className="ticker">
+          <b>{droneMode}</b>
+          <span>
+            {lastGeolocEvent ||
+              "Choisissez une action ci-dessus. Les coordonnées GPS des herbiers détectés apparaissent ici."}
+          </span>
+        </div>
       </main>
+
+      {/* ---------- right panel ---------- */}
+      <aside className="side">
+        <SidebarPanel
+          posidoniaSites={posidoniaSites}
+          alerts={alerts}
+          missions={missions}
+          selectedAlert={selectedAlert}
+          onSelectAlert={setSelectedAlert}
+          onFocusLocation={(loc) => setFocusTarget({ ...loc, _ts: Date.now() })}
+          onUpdatePosidoniaStatus={handleUpdatePosidoniaStatus}
+          onDeletePosidonia={handleDeletePosidonia}
+          onResetPosidonia={handleResetPosidonia}
+          onCreateMission={handleCreateMission}
+          onCompleteMission={handleCompleteMission}
+          missionError={missionError}
+          tab={sideTab}
+          onTabChange={setSideTab}
+        />
+      </aside>
     </div>
   );
 }
