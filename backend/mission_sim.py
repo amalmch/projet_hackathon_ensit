@@ -51,6 +51,22 @@ class DroneMissionSimulator:
             "Stress phosphorique & algues toxiques",
             "Detection sous-marine confirmee — traitement cible recommande.",
         ),
+        (
+            33.8710,
+            10.1380,
+            "healthy",
+            "Herbier Cote Sud Gabes",
+            "",
+            "Herbier sain le long de la cote sud — zone protegee.",
+        ),
+        (
+            34.0120,
+            10.1140,
+            "healthy",
+            "Herbier Cote Nord Ghannouch",
+            "",
+            "Herbier Posidonia cotier sain en eau claire.",
+        ),
     ]
 
     def __init__(self) -> None:

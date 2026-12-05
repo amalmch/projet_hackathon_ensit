@@ -1,15 +1,38 @@
 """
-Pixel-to-GPS geolocation module (Amal -> Chaima).
+Pixel-to-GPS geolocation and Gulf of Gabes coastal seabed Posidonia detection (Amal -> Chaima).
 
-Converts an image pixel (px, py) detected by the onboard AI camera into
-WGS84 (lat, lon) using drone GPS, altitude, heading (cap_deg), camera FOV,
-and gimbal pitch, sharing the exact same projection constants as the 3D twin.
+1. pixel_to_gps(): Converts an image pixel (px, py) detected by the onboard AI camera
+   into WGS84 (lat, lon) using drone GPS, altitude, heading (cap_deg), camera FOV,
+   and gimbal pitch, sharing the exact same projection constants as the 3D twin.
+2. sample_gabes_seabed(): Samples heightmap.png and seabed_mask.png at any (lat, lon)
+   along the Gulf of Gabes coast to determine depth, land/sea status, and Posidonia condition.
 """
 
 from __future__ import annotations
 
 import math
-from backend.geo import ORIGIN_LAT, ORIGIN_LON, SCALE_X, SCALE_Z
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from PIL import Image
+
+from backend.geo import (
+    GEO_CONSTANTS,
+    LAT_MAX,
+    LAT_MIN,
+    LON_MAX,
+    LON_MIN,
+    ORIGIN_LAT,
+    ORIGIN_LON,
+    SCALE_X,
+    SCALE_Z,
+    in_bbox,
+)
+
+ROOT = Path(__file__).resolve().parent.parent
+HEIGHTMAP_PATH = ROOT / "twin" / "public" / "assets" / "heightmap.png"
+SEABED_MASK_PATH = ROOT / "twin" / "public" / "assets" / "seabed_mask.png"
 
 
 def pixel_to_gps(
@@ -40,22 +63,16 @@ def pixel_to_gps(
 
     height_above_plane = max(float(alt_m) - float(target_plane_alt_m), 0.5)
 
-    # Normalized image coordinates in [-1, 1]; +nx is right, +ny is up in camera frame
     nx = (px - img_width / 2.0) / (img_width / 2.0)
     ny = (img_height / 2.0 - py) / (img_height / 2.0)
 
     tan_h = math.tan(math.radians(fov_h_deg) / 2.0)
     tan_v = math.tan(math.radians(fov_v_deg) / 2.0)
 
-    # Camera-space ray before pitch & heading rotation:
-    # right (+Xc), forward (+Zc), up (+Yc)
     ray_right = nx * tan_h
     ray_up_cam = ny * tan_v
     ray_fwd_cam = 1.0
 
-    # Gimbal pitch rotation around right axis:
-    # At pitch = -90 deg (nadir), camera forward points straight down (-Y world)
-    # and camera up points toward drone forward (+Z horizontal).
     pitch_rad = math.radians(gimbal_pitch_deg)
     cos_p = math.cos(pitch_rad)
     sin_p = math.sin(pitch_rad)
@@ -63,7 +80,6 @@ def pixel_to_gps(
     world_horiz_fwd = ray_fwd_cam * cos_p - ray_up_cam * sin_p
     world_vert = ray_fwd_cam * sin_p + ray_up_cam * cos_p
 
-    # Guard against rays pointing at or above the horizon
     if world_vert >= -0.05:
         world_vert = -0.05
 
@@ -71,8 +87,6 @@ def pixel_to_gps(
     local_fwd_m = world_horiz_fwd * t
     local_right_m = ray_right * t
 
-    # Rotate by drone heading (cap_deg clockwise from North)
-    # North = +Z, East = +X
     hdg_rad = math.radians(cap_deg)
     sin_h = math.sin(hdg_rad)
     cos_h = math.cos(hdg_rad)
@@ -87,3 +101,129 @@ def pixel_to_gps(
     target_lat = (drone_z + dz_north_m) / SCALE_Z + ORIGIN_LAT
 
     return (round(target_lat, 6), round(target_lon, 6))
+
+
+@lru_cache(maxsize=1)
+def _load_seabed_rasters() -> tuple[Image.Image | None, Image.Image | None]:
+    hm = Image.open(HEIGHTMAP_PATH).convert("L") if HEIGHTMAP_PATH.exists() else None
+    mask = Image.open(SEABED_MASK_PATH).convert("RGB") if SEABED_MASK_PATH.exists() else None
+    return hm, mask
+
+
+def sample_gabes_seabed(
+    lat: float,
+    lon: float,
+    force_coastal_detect: bool = False,
+) -> dict[str, Any]:
+    """
+    Sample depth and seabed classification at any (lat, lon) in the Gulf of Gabes box.
+    Returns detection info: in_water, depth_m, detected, status, name, infection_cause, confidence.
+    """
+    if not in_bbox(lat, lon):
+        return {
+            "in_bbox": False,
+            "in_water": False,
+            "detected": False,
+            "depth_m": 0.0,
+            "reason": "Hors de la zone Golfe de Gabes",
+        }
+
+    hm, mask = _load_seabed_rasters()
+    min_h = float(GEO_CONSTANTS["terrain"]["minHeight"])
+    max_h = float(GEO_CONSTANTS["terrain"]["maxHeight"])
+    exag = float(GEO_CONSTANTS["terrain"]["verticalExaggeration"])
+
+    if hm is not None and mask is not None:
+        w, h = hm.size
+        col = min(max(int(round((lon - LON_MIN) / (LON_MAX - LON_MIN) * (w - 1))), 0), w - 1)
+        row = min(max(int(round((LAT_MAX - lat) / (LAT_MAX - LAT_MIN) * (h - 1))), 0), h - 1)
+
+        hm_val = hm.getpixel((col, row))
+        y_scene = min_h + (hm_val / 255.0) * (max_h - min_h)
+        elev_m = y_scene / exag
+        r, g, b = mask.getpixel((col, row))
+    else:
+        elev_m = -6.0
+        r, g, b = (34, 155, 92)
+
+    if elev_m >= -0.3:
+        return {
+            "in_bbox": True,
+            "in_water": False,
+            "detected": False,
+            "depth_m": 0.0,
+            "reason": "Sur terre ferme (cote de Gabes)",
+        }
+
+    depth_m = round(abs(elev_m), 1)
+
+    # Classify pixel color from Firas's seabed_mask.png
+    # Healthy Posidonia: green dominant (rgb ~ 34, 155, 92)
+    if g > r + 24 and g > b + 18:
+        return {
+            "in_bbox": True,
+            "in_water": True,
+            "detected": True,
+            "depth_m": depth_m,
+            "status": "healthy",
+            "name": "Herbier Posidonia Sain",
+            "infection_cause": "",
+            "notes": "Herbier dense detecte et geolocalise automatiquement — zone interdite.",
+            "confidence": 0.94,
+            "surf_ha": 2.4,
+        }
+
+    # Distance to GCT industrial complex outfall (~33.905, 10.108)
+    dist_gct_m = math.hypot((lon - 10.108) * SCALE_X, (lat - 33.905) * SCALE_Z)
+
+    # Dead matte / phosphogypsum plume: warm ochre-brown near GCT (rgb ~ 138, 104, 72 or 178, 148, 96)
+    if (r > b + 28) and (g < 155) and (elev_m >= -26.0):
+        if dist_gct_m < 2200:
+            return {
+                "in_bbox": True,
+                "in_water": True,
+                "detected": True,
+                "depth_m": depth_m,
+                "status": "dead_matte",
+                "name": "Matte Morte (Rejet GCT)",
+                "infection_cause": "Depot historique de phosphogypse & eau acide",
+                "notes": "Matte degradee geolocalisee pres des emissaires — prelevement & alerte.",
+                "confidence": 0.91,
+                "surf_ha": 3.1,
+            }
+        return {
+            "in_bbox": True,
+            "in_water": True,
+            "detected": True,
+            "depth_m": depth_m,
+            "status": "infected",
+            "name": "Posidonia Infectee (Cote Gabes)",
+            "infection_cause": "Stress phosphorique & efflorescence Karenia selliformis",
+            "notes": "Posidonia stressee geolocalisee — candidate pour desinfection ciblee.",
+            "confidence": 0.89,
+            "surf_ha": 2.1,
+        }
+
+    # Shallow coastal zone margin when operator triggers manual Geolocation key [G]
+    if force_coastal_detect and elev_m >= -28.0:
+        status = "infected" if dist_gct_m < 4200 else "healthy"
+        return {
+            "in_bbox": True,
+            "in_water": True,
+            "detected": True,
+            "depth_m": depth_m,
+            "status": status,
+            "name": "Posidonia Infectee (Cote)" if status == "infected" else "Herbier Posidonia Cotier",
+            "infection_cause": "Turbidite / phosphates cotiers" if status == "infected" else "",
+            "notes": "Geolocalisation manuelle [G] sur la cote de Gabes.",
+            "confidence": 0.86,
+            "surf_ha": 1.6,
+        }
+
+    return {
+        "in_bbox": True,
+        "in_water": True,
+        "detected": False,
+        "depth_m": depth_m,
+        "reason": "Fond sableux / rocheux sans herbier dense",
+    }

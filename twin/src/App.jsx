@@ -2,8 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import Twin3DView from "./components/Twin3DView.jsx";
 import PosidoniaMapView from "./components/PosidoniaMapView.jsx";
 import SidebarPanel from "./components/SidebarPanel.jsx";
-import { DRONE_CONFIG, ORIGIN } from "./constants/geo.js";
-import { Box, Columns2, Map as MapIcon, Play, Square } from "lucide-react";
+import { BBOX, DRONE_CONFIG, ORIGIN, PROJECTION } from "./constants/geo.js";
+import { Box, Columns2, Map as MapIcon, MapPin, Play, Square } from "lucide-react";
 
 const INITIAL_TELEMETRY = {
   drone: {
@@ -38,9 +38,23 @@ export default function App() {
   const [missionError, setMissionError] = useState("");
   const [demoRunning, setDemoRunning] = useState(false);
 
-  const wsRef = useRef(null);
+  // Active coastal geolocation key: automatically scans & saves Posidonia GPS coords
+  const [autoGeolocate, setAutoGeolocate] = useState(true);
+  const [lastGeolocEvent, setLastGeolocEvent] = useState("");
 
-  // Initial REST load for saved Posidonia coordinates, alerts, and missions
+  const wsRef = useRef(null);
+  const autoGeolocateRef = useRef(true);
+  const lastScannedPosRef = useRef(null);
+  const telemetryRef = useRef(INITIAL_TELEMETRY);
+
+  useEffect(() => {
+    autoGeolocateRef.current = autoGeolocate;
+  }, [autoGeolocate]);
+
+  useEffect(() => {
+    telemetryRef.current = telemetry;
+  }, [telemetry]);
+
   const loadInitialData = useCallback(async () => {
     try {
       const [posRes, alertRes, misRes, demoRes] = await Promise.all([
@@ -61,6 +75,123 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => {
+    loadInitialData();
+  }, [loadInitialData]);
+
+  // Run coastal Posidonia detection + GPS coordinate saving via /api/geolocate/scan
+  const runGeolocationScan = useCallback(async (droneState, force = false) => {
+    if (!droneState) return;
+    try {
+      const res = await fetch("/api/geolocate/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          drone_lat: droneState.lat,
+          drone_lon: droneState.lon,
+          alt_m: droneState.alt_m,
+          cap_deg: droneState.cap_deg,
+          px: 256,
+          py: 256,
+          auto_save: true,
+          force,
+        }),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.saved && data.site) {
+        setLastGeolocEvent(
+          `📍 ${data.site.id} (${data.site.status}) · ${data.lat.toFixed(5)}°N, ${data.lon.toFixed(5)}°E`
+        );
+      } else if (force) {
+        setLastGeolocEvent(
+          `${data.reason} (${data.lat.toFixed(5)}°N, ${data.lon.toFixed(5)}°E)`
+        );
+      }
+    } catch (err) {
+      console.warn("Geolocation scan failed:", err);
+    }
+  }, []);
+
+  const handleTriggerGeolocate = useCallback(() => {
+    runGeolocationScan(telemetryRef.current?.drone, true);
+  }, [runGeolocationScan]);
+
+  // Global Geolocation Key [G] works across both 3D and Map screens
+  useEffect(() => {
+    const onGlobalKey = (e) => {
+      const tag = e.target?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "select" || tag === "textarea") return;
+      if (e.key.toLowerCase() === "g") {
+        e.preventDefault();
+        handleTriggerGeolocate();
+      }
+    };
+    window.addEventListener("keydown", onGlobalKey);
+    return () => window.removeEventListener("keydown", onGlobalKey);
+  }, [handleTriggerGeolocate]);
+
+  // Auto-geolocate whenever the drone moves >= 160m along the Gabes coast
+  useEffect(() => {
+    const d = telemetry?.drone;
+    if (!d || !autoGeolocateRef.current) return;
+    const prev = lastScannedPosRef.current;
+    if (prev) {
+      const distM = Math.hypot(
+        (d.lon - prev.lon) * PROJECTION.scaleX,
+        (d.lat - prev.lat) * PROJECTION.scaleZ
+      );
+      if (distM < 160) return;
+    }
+    lastScannedPosRef.current = { lat: d.lat, lon: d.lon };
+    runGeolocationScan(d, false);
+  }, [telemetry, runGeolocationScan]);
+
+  // Manual coastal drone movement (WASD / Shift+Click 3D / Click on Map)
+  const handleManualMoveDrone = useCallback(
+    async ({ lat, lon, alt_m, cap_deg, phase }) => {
+      const clampedLat = Math.min(Math.max(lat, BBOX.latMin), BBOX.latMax);
+      const clampedLon = Math.min(Math.max(lon, BBOX.lonMin), BBOX.lonMax);
+      const current = telemetryRef.current;
+
+      const nextTelemetry = {
+        drone: {
+          lat: Number(clampedLat.toFixed(6)),
+          lon: Number(clampedLon.toFixed(6)),
+          alt_m: Number((alt_m ?? current.drone.alt_m).toFixed(1)),
+          cap_deg: Number((cap_deg ?? current.drone.cap_deg).toFixed(1)),
+          vitesse_ms: 12.0,
+          phase: phase || current.drone.phase || "Pilotage Manuel Côte Gabès",
+          spraying: false,
+        },
+        perf: {
+          latence_ms: current.perf.latence_ms || 18.2,
+          fps: current.perf.fps || 48,
+          ram_mo: current.perf.ram_mo || 324,
+          puissance_w: current.perf.puissance_w || 7.1,
+          energie_j_par_image: current.perf.energie_j_par_image || 0.14,
+          taille_modele_mo: current.perf.taille_modele_mo || 4.8,
+        },
+      };
+
+      setTelemetry(nextTelemetry);
+      setTrail((prev) => {
+        const next = [...prev, nextTelemetry.drone];
+        return next.length > DRONE_CONFIG.trailMaxPoints
+          ? next.slice(-DRONE_CONFIG.trailMaxPoints)
+          : next;
+      });
+
+      // Sync manual move to FastAPI /api/telemetry so /ws clients stay in sync
+      fetch("/api/telemetry", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(nextTelemetry),
+      }).catch(() => {});
+    },
+    []
+  );
+
   const handleToggleDemo = useCallback(async () => {
     try {
       const endpoint = demoRunning ? "/api/demo/stop" : "/api/demo/start";
@@ -73,10 +204,6 @@ export default function App() {
       console.error("Failed to toggle demo simulation:", err);
     }
   }, [demoRunning]);
-
-  useEffect(() => {
-    loadInitialData();
-  }, [loadInitialData]);
 
   // Live WebSocket connection to FastAPI /ws
   useEffect(() => {
@@ -107,7 +234,6 @@ export default function App() {
       ws.onmessage = (event) => {
         try {
           const msg = JSON.parse(event.data);
-          // 1. Exact telemetry contract: { drone: {...}, perf: {...} }
           if (msg.drone && msg.perf) {
             setTelemetry(msg);
             setTrail((prev) => {
@@ -119,7 +245,6 @@ export default function App() {
             return;
           }
 
-          // 2. Exact alert contract: { id, sev, type, src, lat, lon, surf, conf, boat, t }
           if (msg.id && msg.sev && typeof msg.lat === "number") {
             setAlerts((prev) => {
               const without = prev.filter((a) => a.id !== msg.id);
@@ -128,7 +253,6 @@ export default function App() {
             return;
           }
 
-          // 3. Saved Posidonia detection update
           if (msg.posidonia) {
             const site = msg.posidonia;
             setPosidoniaSites((prev) => {
@@ -143,7 +267,6 @@ export default function App() {
             return;
           }
 
-          // 4. Disinfection mission update
           if (msg.mission && typeof msg.mission === "object") {
             const m = msg.mission;
             setMissions((prev) => {
@@ -228,20 +351,23 @@ export default function App() {
     }
   }, []);
 
-  const handleCompleteMission = useCallback(async (missionId) => {
-    try {
-      const res = await fetch(`/api/missions/${missionId}/complete`, { method: "POST" });
-      if (res.ok) {
-        const updated = await res.json();
-        setMissions((prev) =>
-          prev.map((m) => (m.mission === updated.mission ? updated : m))
-        );
-        loadInitialData();
+  const handleCompleteMission = useCallback(
+    async (missionId) => {
+      try {
+        const res = await fetch(`/api/missions/${missionId}/complete`, { method: "POST" });
+        if (res.ok) {
+          const updated = await res.json();
+          setMissions((prev) =>
+            prev.map((m) => (m.mission === updated.mission ? updated : m))
+          );
+          loadInitialData();
+        }
+      } catch (err) {
+        console.error("Error completing mission:", err);
       }
-    } catch (err) {
-      console.error("Error completing mission:", err);
-    }
-  }, [loadInitialData]);
+    },
+    [loadInitialData]
+  );
 
   return (
     <div className="app-shell">
@@ -282,6 +408,14 @@ export default function App() {
 
         <div className="topbar-right">
           <button
+            className={`btn ${autoGeolocate ? "btn-primary" : ""}`}
+            onClick={() => setAutoGeolocate((v) => !v)}
+            title="Activer/Désactiver la géolocalisation automatique le long de la côte de Gabès"
+          >
+            <MapPin size={13} />
+            Géoloc: {autoGeolocate ? "ACTIVE" : "OFF"}
+          </button>
+          <button
             className={`btn ${demoRunning ? "btn-amber" : "btn-primary"}`}
             onClick={handleToggleDemo}
           >
@@ -292,9 +426,7 @@ export default function App() {
             <span className={`dot ${wsConnected ? "live" : "offline"}`} />
             {wsConnected ? "WS /ws Connecté" : "WS En attente"}
           </div>
-          <div className="status-pill">
-            {posidoniaSites.length} sites Posidonia
-          </div>
+          <div className="status-pill">{posidoniaSites.length} GPS Posidonia</div>
         </div>
       </header>
 
@@ -310,6 +442,11 @@ export default function App() {
                 missions={missions}
                 focusTarget={focusTarget}
                 wsConnected={wsConnected}
+                autoGeolocate={autoGeolocate}
+                onToggleAutoGeolocate={() => setAutoGeolocate((v) => !v)}
+                onTriggerGeolocate={handleTriggerGeolocate}
+                onManualMoveDrone={handleManualMoveDrone}
+                lastGeolocEvent={lastGeolocEvent}
               />
             </section>
           )}
@@ -328,6 +465,8 @@ export default function App() {
                   setFocusTarget({ ...loc, _ts: Date.now() });
                   setScreen("3d");
                 }}
+                onManualMoveDrone={handleManualMoveDrone}
+                onTriggerGeolocate={handleTriggerGeolocate}
                 focusTarget={focusTarget}
               />
             </section>

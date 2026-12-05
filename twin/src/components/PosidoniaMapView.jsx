@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import { BBOX, ORIGIN, alertRadiusMeters } from "../constants/geo.js";
-import { Download, Layers, MapPin, PlusCircle, ShieldAlert } from "lucide-react";
+import { Download, Layers, MapPin, Navigation, PlusCircle, ShieldAlert } from "lucide-react";
 
 const STATUS_META = {
   healthy: { label: "Herbier Sain (Interdit)", color: "#10b981" },
@@ -61,6 +61,8 @@ export default function PosidoniaMapView({
   onSavePosidonia,
   onSelectSiteForMission,
   onFocusIn3D,
+  onManualMoveDrone,
+  onTriggerGeolocate,
   focusTarget,
 }) {
   const mapContainerRef = useRef(null);
@@ -70,13 +72,19 @@ export default function PosidoniaMapView({
   const [statusFilter, setStatusFilter] = useState("all");
   const [showMask, setShowMask] = useState(true);
   const [pinMode, setPinMode] = useState(false);
+  const [flyMode, setFlyMode] = useState(false);
   const [newPinStatus, setNewPinStatus] = useState("infected");
   const pinModeRef = useRef(false);
+  const flyModeRef = useRef(false);
   const newPinStatusRef = useRef("infected");
 
   useEffect(() => {
     pinModeRef.current = pinMode;
   }, [pinMode]);
+
+  useEffect(() => {
+    flyModeRef.current = flyMode;
+  }, [flyMode]);
 
   useEffect(() => {
     newPinStatusRef.current = newPinStatus;
@@ -269,6 +277,19 @@ export default function PosidoniaMapView({
     mapRef.current = map;
 
     map.on("click", (e) => {
+      if (flyModeRef.current && onManualMoveDrone) {
+        const lat = Number(e.lngLat.lat.toFixed(6));
+        const lon = Number(e.lngLat.lng.toFixed(6));
+        onManualMoveDrone({
+          lat,
+          lon,
+          alt_m: -42,
+          phase: "Inspection Côtière · Géoloc",
+        });
+        setFlyMode(false);
+        return;
+      }
+
       if (pinModeRef.current) {
         const lat = Number(e.lngLat.lat.toFixed(6));
         const lon = Number(e.lngLat.lng.toFixed(6));
@@ -331,14 +352,14 @@ export default function PosidoniaMapView({
       map.remove();
       mapRef.current = null;
     };
-  }, [onSavePosidonia]);
+  }, [onSavePosidonia, onManualMoveDrone]);
 
-  // Update cursor when pinMode toggles
+  // Update cursor when pinMode or flyMode toggles
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    map.getCanvas().style.cursor = pinMode ? "crosshair" : "";
-  }, [pinMode]);
+    map.getCanvas().style.cursor = pinMode || flyMode ? "crosshair" : "";
+  }, [pinMode, flyMode]);
 
   // Fly map when focusTarget updates
   useEffect(() => {
@@ -551,16 +572,30 @@ export default function PosidoniaMapView({
           </select>
 
           <button
+            className={`btn ${flyMode ? "btn-amber" : ""}`}
+            onClick={() => {
+              setPinMode(false);
+              setFlyMode((v) => !v);
+            }}
+          >
+            <Navigation size={13} />
+            {flyMode ? "Cliquer côte pour voler..." : "Envoyer Drone Ici"}
+          </button>
+
+          <button
             className={`btn ${pinMode ? "btn-amber" : ""}`}
-            onClick={() => setPinMode((v) => !v)}
+            onClick={() => {
+              setFlyMode(false);
+              setPinMode((v) => !v);
+            }}
           >
             <MapPin size={13} />
             {pinMode ? "Cliquer sur la carte..." : "Marquer sur carte"}
           </button>
 
-          <button className="btn btn-primary" onClick={handleSaveUnderDrone} disabled={!telemetry?.drone}>
+          <button className="btn btn-primary" onClick={onTriggerGeolocate || handleSaveUnderDrone} disabled={!telemetry?.drone}>
             <PlusCircle size={13} />
-            Capturer sous Drone
+            Scanner GPS [G]
           </button>
 
           <button

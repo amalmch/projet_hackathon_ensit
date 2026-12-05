@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any
@@ -21,8 +22,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from backend.geo import GEO_CONSTANTS, gps_to_scene, in_bbox
-from backend.geolocation import pixel_to_gps
+from backend.geo import GEO_CONSTANTS, SCALE_X, SCALE_Z, gps_to_scene, in_bbox
+from backend.geolocation import pixel_to_gps, sample_gabes_seabed
 from backend.mission_sim import DroneMissionSimulator
 from backend.storage import (
     complete_mission,
@@ -185,6 +186,17 @@ class GeolocateRequest(BaseModel):
     fov_h_deg: float = 66.0
     fov_v_deg: float = 52.0
     gimbal_pitch_deg: float = -90.0
+
+
+class GeolocateScanRequest(BaseModel):
+    drone_lat: float
+    drone_lon: float
+    alt_m: float
+    cap_deg: float
+    px: float = 256.0
+    py: float = 256.0
+    auto_save: bool = True
+    force: bool = False
 
 
 @app.get("/api/health")
@@ -367,6 +379,107 @@ def api_geolocate(req: GeolocateRequest) -> dict[str, Any]:
         "lon": lon,
         "scene": {"x": x, "y": y, "z": z},
         "in_bbox": in_bbox(lat, lon),
+    }
+
+
+@app.post("/api/geolocate/scan")
+async def api_geolocate_scan(req: GeolocateScanRequest) -> dict[str, Any]:
+    """
+    Geolocate the seabed right under/ahead of the drone anywhere along the Gulf of Gabes coast.
+    If Posidonia is detected (or force=True in coastal waters), save its GPS coordinates
+    to SQLite and broadcast to both 3D Twin and Map screens.
+    """
+    lat, lon = pixel_to_gps(
+        px=req.px,
+        py=req.py,
+        img_width=512,
+        img_height=512,
+        drone_lat=req.drone_lat,
+        drone_lon=req.drone_lon,
+        alt_m=max(abs(req.alt_m), 8.0),
+        cap_deg=req.cap_deg,
+    )
+    scan = sample_gabes_seabed(lat, lon, force_coastal_detect=req.force)
+
+    if not scan.get("detected"):
+        return {
+            "detected": False,
+            "saved": False,
+            "duplicate": False,
+            "lat": lat,
+            "lon": lon,
+            "depth_m": scan.get("depth_m", 0.0),
+            "in_water": scan.get("in_water", False),
+            "reason": scan.get("reason", "Aucune Posidonia detectee ici"),
+        }
+
+    # Spatial deduplication (~160m) for auto-scan so map stays clean
+    existing = list_posidonia_sites()
+    if not req.force:
+        for s in existing:
+            dist_m = math.hypot((s["lon"] - lon) * SCALE_X, (s["lat"] - lat) * SCALE_Z)
+            if dist_m < 160.0:
+                return {
+                    "detected": True,
+                    "saved": False,
+                    "duplicate": True,
+                    "site": s,
+                    "lat": lat,
+                    "lon": lon,
+                    "depth_m": scan["depth_m"],
+                    "in_water": True,
+                    "reason": f"Site deja enregistre a {int(dist_m)}m ({s['id']})",
+                }
+
+    site_num = len(existing) + 101
+    site_id = f"POS-GPS-{site_num:03d}"
+    saved_site = upsert_posidonia_site(
+        {
+            "id": site_id,
+            "name": f"{scan['name']} ({lat:.4f}°N)",
+            "status": scan["status"],
+            "lat": lat,
+            "lon": lon,
+            "depth_m": scan["depth_m"],
+            "surf_ha": scan.get("surf_ha", 1.8),
+            "confidence": scan.get("confidence", 0.9),
+            "infection_cause": scan.get("infection_cause", ""),
+            "notes": scan.get("notes", ""),
+            "detected_by": "Geolocalisation Drone [G]" if req.force else "Auto-Geoloc Drone",
+        }
+    )
+    await manager.broadcast({"posidonia": saved_site})
+
+    created_alert = None
+    if scan["status"] == "infected":
+        alert_id = f"PG-{len(list_alerts()) + 501:04d}"
+        created_alert = save_alert(
+            {
+                "id": alert_id,
+                "sev": "haute",
+                "type": "Posidonia infectee (Geoloc Cote Gabes)",
+                "src": "Drone",
+                "lat": lat,
+                "lon": lon,
+                "surf": saved_site["surf_ha"],
+                "conf": saved_site["confidence"],
+                "boat": False,
+                "t": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            }
+        )
+        await manager.broadcast(created_alert)
+
+    return {
+        "detected": True,
+        "saved": True,
+        "duplicate": False,
+        "site": saved_site,
+        "alert": created_alert,
+        "lat": lat,
+        "lon": lon,
+        "depth_m": scan["depth_m"],
+        "in_water": True,
+        "reason": "Coordonnees GPS Posidonia sauvegardees",
     }
 
 

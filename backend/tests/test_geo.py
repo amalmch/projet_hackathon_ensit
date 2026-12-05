@@ -136,3 +136,39 @@ def test_drone_dive_cycle_and_demo_endpoints():
         assert res_stop.status_code == 200
         assert res_stop.json()["running"] is False
 
+
+def test_coastal_geolocate_scan_and_land_guard():
+    with TestClient(app) as client:
+        # Inland Gabes mainland (lon 10.06, lat 33.90) -> must report in_water=False
+        res_land = client.post(
+            "/api/geolocate/scan",
+            json={
+                "drone_lat": 33.90,
+                "drone_lon": 10.06,
+                "alt_m": 40.0,
+                "cap_deg": 0.0,
+                "force": True,
+            },
+        )
+        assert res_land.status_code == 200
+        assert res_land.json()["in_water"] is False
+        assert res_land.json()["saved"] is False
+
+        # Coastal water (lon 10.145, lat 33.99) -> force scan saves GPS coordinates
+        res_sea = client.post(
+            "/api/geolocate/scan",
+            json={
+                "drone_lat": 33.99,
+                "drone_lon": 10.145,
+                "alt_m": -35.0,
+                "cap_deg": 45.0,
+                "force": True,
+            },
+        )
+        assert res_sea.status_code == 200
+        body = res_sea.json()
+        assert body["in_water"] is True
+        assert body["detected"] is True
+        assert body["saved"] is True
+        assert body["site"]["id"].startswith("POS-GPS-")
+
