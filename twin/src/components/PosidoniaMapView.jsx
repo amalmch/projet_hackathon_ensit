@@ -1,0 +1,616 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import maplibregl from "maplibre-gl";
+import { BBOX, ORIGIN, alertRadiusMeters } from "../constants/geo.js";
+import { Download, Layers, MapPin, PlusCircle, ShieldAlert } from "lucide-react";
+
+const STATUS_META = {
+  healthy: { label: "Herbier Sain (Interdit)", color: "#10b981" },
+  infected: { label: "Contaminée", color: "#d9c79b" },
+  dead_matte: { label: "Matte Morte", color: "#a08660" },
+  disinfected: { label: "Désinfectée", color: "#38bdf8" },
+};
+
+function makeCirclePolygon(lat, lon, radiusMeters, steps = 40) {
+  const coords = [];
+  const dLat = radiusMeters / 110922;
+  const dLon = radiusMeters / 92439;
+  for (let i = 0; i <= steps; i++) {
+    const angle = (i / steps) * Math.PI * 2;
+    coords.push([lon + Math.cos(angle) * dLon, lat + Math.sin(angle) * dLat]);
+  }
+  return coords;
+}
+
+function buildGridGeoJSON() {
+  const features = [];
+  for (let lon = BBOX.lonMin; lon <= BBOX.lonMax + 1e-6; lon += 0.05) {
+    features.push({
+      type: "Feature",
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [lon, BBOX.latMin],
+          [lon, BBOX.latMax],
+        ],
+      },
+      properties: { label: `${lon.toFixed(2)}°E` },
+    });
+  }
+  for (let lat = BBOX.latMin; lat <= BBOX.latMax + 1e-6; lat += 0.05) {
+    features.push({
+      type: "Feature",
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [BBOX.lonMin, lat],
+          [BBOX.lonMax, lat],
+        ],
+      },
+      properties: { label: `${lat.toFixed(2)}°N` },
+    });
+  }
+  return { type: "FeatureCollection", features };
+}
+
+export default function PosidoniaMapView({
+  telemetry,
+  trail,
+  alerts,
+  posidoniaSites,
+  missions,
+  onSavePosidonia,
+  onSelectSiteForMission,
+  onFocusIn3D,
+  focusTarget,
+}) {
+  const mapContainerRef = useRef(null);
+  const mapRef = useRef(null);
+  const popupRef = useRef(null);
+
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [showMask, setShowMask] = useState(true);
+  const [pinMode, setPinMode] = useState(false);
+  const [newPinStatus, setNewPinStatus] = useState("infected");
+  const pinModeRef = useRef(false);
+  const newPinStatusRef = useRef("infected");
+
+  useEffect(() => {
+    pinModeRef.current = pinMode;
+  }, [pinMode]);
+
+  useEffect(() => {
+    newPinStatusRef.current = newPinStatus;
+  }, [newPinStatus]);
+
+  const filteredSites = useMemo(() => {
+    if (statusFilter === "all") return posidoniaSites;
+    return posidoniaSites.filter((s) => s.status === statusFilter);
+  }, [posidoniaSites, statusFilter]);
+
+  useEffect(() => {
+    const container = mapContainerRef.current;
+    if (!container) return;
+
+    const map = new maplibregl.Map({
+      container,
+      center: [ORIGIN.lon, ORIGIN.lat],
+      zoom: 11.4,
+      minZoom: 9.5,
+      maxZoom: 17,
+      style: {
+        version: 8,
+        sources: {
+          osm: {
+            type: "raster",
+            tiles: ["https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"],
+            tileSize: 256,
+            attribution: "CartoDB / PosidoniaGuard",
+          },
+          seabedMask: {
+            type: "image",
+            url: "/assets/seabed_mask.png",
+            coordinates: [
+              [BBOX.lonMin, BBOX.latMax], // top-left (NW)
+              [BBOX.lonMax, BBOX.latMax], // top-right (NE)
+              [BBOX.lonMax, BBOX.latMin], // bottom-right (SE)
+              [BBOX.lonMin, BBOX.latMin], // bottom-left (SW)
+            ],
+          },
+          gabesGrid: {
+            type: "geojson",
+            data: buildGridGeoJSON(),
+          },
+          droneTrail: {
+            type: "geojson",
+            data: { type: "FeatureCollection", features: [] },
+          },
+          dronePoint: {
+            type: "geojson",
+            data: { type: "FeatureCollection", features: [] },
+          },
+          alertZones: {
+            type: "geojson",
+            data: { type: "FeatureCollection", features: [] },
+          },
+          missionPolygons: {
+            type: "geojson",
+            data: { type: "FeatureCollection", features: [] },
+          },
+          posidoniaZones: {
+            type: "geojson",
+            data: { type: "FeatureCollection", features: [] },
+          },
+          posidoniaPoints: {
+            type: "geojson",
+            data: { type: "FeatureCollection", features: [] },
+          },
+        },
+        layers: [
+          {
+            id: "bg-sea",
+            type: "background",
+            paint: { "background-color": "#061620" },
+          },
+          {
+            id: "osm-basemap",
+            type: "raster",
+            source: "osm",
+            paint: { "raster-opacity": 0.72 },
+          },
+          {
+            id: "seabed-mask-layer",
+            type: "raster",
+            source: "seabedMask",
+            paint: { "raster-opacity": 0.62 },
+          },
+          {
+            id: "gabes-grid-layer",
+            type: "line",
+            source: "gabesGrid",
+            paint: {
+              "line-color": "rgba(56, 189, 248, 0.25)",
+              "line-width": 1,
+              "line-dasharray": [3, 3],
+            },
+          },
+          {
+            id: "alert-zones-fill",
+            type: "fill",
+            source: "alertZones",
+            paint: {
+              "fill-color": ["get", "color"],
+              "fill-opacity": 0.16,
+            },
+          },
+          {
+            id: "alert-zones-line",
+            type: "line",
+            source: "alertZones",
+            paint: {
+              "line-color": ["get", "color"],
+              "line-width": 2,
+            },
+          },
+          {
+            id: "mission-polygons-fill",
+            type: "fill",
+            source: "missionPolygons",
+            paint: {
+              "fill-color": ["get", "color"],
+              "fill-opacity": 0.22,
+            },
+          },
+          {
+            id: "mission-polygons-line",
+            type: "line",
+            source: "missionPolygons",
+            paint: {
+              "line-color": ["get", "color"],
+              "line-width": 2.5,
+              "line-dasharray": [2, 1],
+            },
+          },
+          {
+            id: "posidonia-zones-fill",
+            type: "fill",
+            source: "posidoniaZones",
+            paint: {
+              "fill-color": ["get", "color"],
+              "fill-opacity": 0.2,
+            },
+          },
+          {
+            id: "posidonia-zones-outline",
+            type: "line",
+            source: "posidoniaZones",
+            paint: {
+              "line-color": ["get", "color"],
+              "line-width": 1.6,
+            },
+          },
+          {
+            id: "drone-trail-line",
+            type: "line",
+            source: "droneTrail",
+            paint: {
+              "line-color": "#34d399",
+              "line-width": 2.6,
+              "line-opacity": 0.85,
+            },
+          },
+          {
+            id: "posidonia-points-circle",
+            type: "circle",
+            source: "posidoniaPoints",
+            paint: {
+              "circle-radius": 7,
+              "circle-color": ["get", "color"],
+              "circle-stroke-color": "#041016",
+              "circle-stroke-width": 2,
+            },
+          },
+          {
+            id: "drone-point-circle",
+            type: "circle",
+            source: "dronePoint",
+            paint: {
+              "circle-radius": 9,
+              "circle-color": "#fbbf24",
+              "circle-stroke-color": "#ffffff",
+              "circle-stroke-width": 2.5,
+            },
+          },
+        ],
+      },
+    });
+
+    map.addControl(new maplibregl.NavigationControl(), "bottom-right");
+    map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-right");
+    mapRef.current = map;
+
+    map.on("click", (e) => {
+      if (pinModeRef.current) {
+        const lat = Number(e.lngLat.lat.toFixed(6));
+        const lon = Number(e.lngLat.lng.toFixed(6));
+        const st = newPinStatusRef.current;
+        onSavePosidonia({
+          name: `Point Manuel (${st})`,
+          status: st,
+          lat,
+          lon,
+          depth_m: 6.5,
+          surf_ha: 1.5,
+          confidence: 0.92,
+          infection_cause: st === "infected" ? "Marquage opérateur — pollution détectée" : "",
+          notes: "Enregistré manuellement sur la carte de géolocalisation.",
+          detected_by: "Opérateur + Carte",
+        });
+        setPinMode(false);
+        return;
+      }
+
+      const features = map.queryRenderedFeatures(e.point, {
+        layers: ["posidonia-points-circle"],
+      });
+      if (features.length > 0) {
+        const props = features[0].properties;
+        if (popupRef.current) popupRef.current.remove();
+
+        const html = `
+          <div style="min-width:210px">
+            <div style="font-weight:700;font-size:13px;margin-bottom:4px">${props.name}</div>
+            <div style="font-size:11px;color:#38bdf8;font-family:monospace;margin-bottom:6px">
+              ${Number(props.lat).toFixed(6)}°N, ${Number(props.lon).toFixed(6)}°E
+            </div>
+            <div style="font-size:11px;color:#cbd5e1;margin-bottom:4px">
+              Statut: <b>${STATUS_META[props.status]?.label || props.status}</b><br/>
+              Surface: <b>${props.surf_ha} ha</b> · Profondeur: <b>${props.depth_m} m</b>
+            </div>
+            ${
+              props.infection_cause
+                ? `<div style="font-size:11px;color:#fca5a5;margin-top:4px">${props.infection_cause}</div>`
+                : ""
+            }
+          </div>
+        `;
+        popupRef.current = new maplibregl.Popup()
+          .setLngLat([Number(props.lon), Number(props.lat)])
+          .setHTML(html)
+          .addTo(map);
+      }
+    });
+
+    map.on("mouseenter", "posidonia-points-circle", () => {
+      if (!pinModeRef.current) map.getCanvas().style.cursor = "pointer";
+    });
+    map.on("mouseleave", "posidonia-points-circle", () => {
+      map.getCanvas().style.cursor = pinModeRef.current ? "crosshair" : "";
+    });
+
+    return () => {
+      map.remove();
+      mapRef.current = null;
+    };
+  }, [onSavePosidonia]);
+
+  // Update cursor when pinMode toggles
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.getCanvas().style.cursor = pinMode ? "crosshair" : "";
+  }, [pinMode]);
+
+  // Fly map when focusTarget updates
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !focusTarget) return;
+    map.flyTo({
+      center: [focusTarget.lon, focusTarget.lat],
+      zoom: 14.2,
+      duration: 900,
+    });
+  }, [focusTarget]);
+
+  // Toggle seabed mask layer visibility
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !map.isStyleLoaded()) return;
+    if (map.getLayer("seabed-mask-layer")) {
+      map.setLayoutProperty("seabed-mask-layer", "visibility", showMask ? "visible" : "none");
+    }
+  }, [showMask]);
+
+  // Sync Posidonia saved sites
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const apply = () => {
+      const ptsSrc = map.getSource("posidoniaPoints");
+      const zonesSrc = map.getSource("posidoniaZones");
+      if (!ptsSrc || !zonesSrc) return;
+
+      ptsSrc.setData({
+        type: "FeatureCollection",
+        features: filteredSites.map((s) => ({
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [s.lon, s.lat] },
+          properties: {
+            ...s,
+            color: STATUS_META[s.status]?.color || "#10b981",
+          },
+        })),
+      });
+
+      zonesSrc.setData({
+        type: "FeatureCollection",
+        features: filteredSites.map((s) => ({
+          type: "Feature",
+          geometry: {
+            type: "Polygon",
+            coordinates: [makeCirclePolygon(s.lat, s.lon, alertRadiusMeters(s.surf_ha || 1.0))],
+          },
+          properties: {
+            id: s.id,
+            color: STATUS_META[s.status]?.color || "#10b981",
+          },
+        })),
+      });
+    };
+
+    if (map.isStyleLoaded()) apply();
+    else map.once("load", apply);
+  }, [filteredSites]);
+
+  // Sync Alerts & Disinfection Mission Polygons
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const apply = () => {
+      const alertSrc = map.getSource("alertZones");
+      const missionSrc = map.getSource("missionPolygons");
+      if (alertSrc) {
+        alertSrc.setData({
+          type: "FeatureCollection",
+          features: alerts.map((a) => ({
+            type: "Feature",
+            geometry: {
+              type: "Polygon",
+              coordinates: [makeCirclePolygon(a.lat, a.lon, alertRadiusMeters(a.surf))],
+            },
+            properties: {
+              id: a.id,
+              color:
+                a.sev === "critique" || a.sev === "haute"
+                  ? "#ef4444"
+                  : a.sev === "moyenne"
+                  ? "#f59e0b"
+                  : "#38bdf8",
+            },
+          })),
+        });
+      }
+      if (missionSrc) {
+        missionSrc.setData({
+          type: "FeatureCollection",
+          features: missions
+            .filter((m) => Array.isArray(m.zone) && m.zone.length >= 3)
+            .map((m) => {
+              const ring = m.zone.map(([lat, lon]) => [lon, lat]);
+              ring.push(ring[0]);
+              return {
+                type: "Feature",
+                geometry: { type: "Polygon", coordinates: [ring] },
+                properties: {
+                  id: m.mission,
+                  color: m.status === "completed" ? "#38bdf8" : "#a855f7",
+                },
+              };
+            }),
+        });
+      }
+    };
+
+    if (map.isStyleLoaded()) apply();
+    else map.once("load", apply);
+  }, [alerts, missions]);
+
+  // Sync Drone & 600-point Trail
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const apply = () => {
+      const trailSrc = map.getSource("droneTrail");
+      const ptSrc = map.getSource("dronePoint");
+      if (trailSrc && trail.length >= 2) {
+        trailSrc.setData({
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              geometry: {
+                type: "LineString",
+                coordinates: trail.map((p) => [p.lon, p.lat]),
+              },
+              properties: {},
+            },
+          ],
+        });
+      }
+      if (ptSrc && telemetry?.drone) {
+        ptSrc.setData({
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              geometry: {
+                type: "Point",
+                coordinates: [telemetry.drone.lon, telemetry.drone.lat],
+              },
+              properties: { cap: telemetry.drone.cap_deg },
+            },
+          ],
+        });
+      }
+    };
+
+    if (map.isStyleLoaded()) apply();
+    else map.once("load", apply);
+  }, [telemetry, trail]);
+
+  const handleSaveUnderDrone = () => {
+    if (!telemetry?.drone) return;
+    onSavePosidonia({
+      name: `Détection Drone (${newPinStatus})`,
+      status: newPinStatus,
+      lat: Number(telemetry.drone.lat.toFixed(6)),
+      lon: Number(telemetry.drone.lon.toFixed(6)),
+      depth_m: 6.0,
+      surf_ha: 1.8,
+      confidence: 0.91,
+      infection_cause:
+        newPinStatus === "infected" ? "Stress phosphorique / efflorescence détectée par drone" : "",
+      notes: "Position GPS capturée directement sous le drone.",
+      detected_by: "Drone Live",
+    });
+  };
+
+  return (
+    <div style={{ position: "relative", width: "100%", height: "100%" }}>
+      <div ref={mapContainerRef} className="map-container" />
+
+      {/* Top-right Map Controls */}
+      <div className="map-toolbar">
+        <div className="filter-bar">
+          {[
+            ["all", "Tous"],
+            ["healthy", "Sains"],
+            ["infected", "Contaminés"],
+            ["dead_matte", "Matte Morte"],
+            ["disinfected", "Désinfectés"],
+          ].map(([key, label]) => (
+            <button
+              key={key}
+              className={`btn ${statusFilter === key ? "btn-primary" : ""}`}
+              onClick={() => setStatusFilter(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="filter-bar">
+          <select
+            className="select-field"
+            style={{ width: "auto" }}
+            value={newPinStatus}
+            onChange={(e) => setNewPinStatus(e.target.value)}
+          >
+            <option value="healthy">Type: Herbier Sain</option>
+            <option value="infected">Type: Posidonia Contaminée</option>
+            <option value="dead_matte">Type: Matte Morte</option>
+          </select>
+
+          <button
+            className={`btn ${pinMode ? "btn-amber" : ""}`}
+            onClick={() => setPinMode((v) => !v)}
+          >
+            <MapPin size={13} />
+            {pinMode ? "Cliquer sur la carte..." : "Marquer sur carte"}
+          </button>
+
+          <button className="btn btn-primary" onClick={handleSaveUnderDrone} disabled={!telemetry?.drone}>
+            <PlusCircle size={13} />
+            Capturer sous Drone
+          </button>
+
+          <button
+            className={`btn ${showMask ? "btn-primary" : ""}`}
+            onClick={() => setShowMask((v) => !v)}
+          >
+            <Layers size={13} />
+            Masque IA
+          </button>
+
+          <a className="btn" href="/api/posidonia/export.geojson" download="posidonia_gabes.geojson">
+            <Download size={13} />
+            GeoJSON
+          </a>
+        </div>
+      </div>
+
+      {/* Bottom-left Legend & Live Stats */}
+      <div className="map-legend">
+        <div className="hud-title" style={{ marginBottom: 6 }}>
+          <span>Carte Géolocalisée · Posidonia Golfe de Gabès</span>
+          <ShieldAlert size={13} />
+        </div>
+        <div className="legend-row">
+          <span className="legend-chip">
+            <span className="swatch" style={{ background: "#10b981" }} />
+            Herbier Sain (Zone Interdite)
+          </span>
+          <span className="legend-chip">
+            <span className="swatch" style={{ background: "#d9c79b" }} />
+            Posidonia Contaminée
+          </span>
+          <span className="legend-chip">
+            <span className="swatch" style={{ background: "#a08660" }} />
+            Matte Morte
+          </span>
+          <span className="legend-chip">
+            <span className="swatch" style={{ background: "#38bdf8" }} />
+            Désinfectée
+          </span>
+          <span className="legend-chip">
+            <span className="swatch" style={{ background: "#a855f7" }} />
+            Mission Épandage
+          </span>
+          <span className="legend-chip">
+            <span className="swatch" style={{ background: "#fbbf24", borderRadius: "50%" }} />
+            Drone ({telemetry?.drone ? `${telemetry.drone.lat.toFixed(4)}, ${telemetry.drone.lon.toFixed(4)}` : "—"})
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}

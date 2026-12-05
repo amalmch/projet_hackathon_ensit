@@ -1,0 +1,21 @@
+# Dependencies & build outputs
+twin/node_modules/
+twin/dist/
+node_modules/
+dist/
+
+# Python caches & runtime DB
+__pycache__/
+*.py[cod]
+.pytest_cache/
+backend/*.db
+*.sqlite3
+
+# Environment & IDE
+.env
+.venv/
+venv/
+.vscode/
+.DS_Store
+Thumbs.db
+*.zip

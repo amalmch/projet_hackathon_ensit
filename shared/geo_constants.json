@@ -1,0 +1,33 @@
+{
+  "bbox": {
+    "lonMin": 10.05,
+    "lonMax": 10.25,
+    "latMin": 33.85,
+    "latMax": 34.05
+  },
+  "origin": {
+    "lon": 10.15,
+    "lat": 33.95
+  },
+  "projection": {
+    "scaleX": 92439,
+    "scaleZ": 110922
+  },
+  "terrain": {
+    "width": 18488,
+    "height": 22184,
+    "subdivisions": 255,
+    "minHeight": -800,
+    "maxHeight": 400,
+    "verticalExaggeration": 10,
+    "seaLevelY": 0,
+    "textureSize": 1024
+  },
+  "look": {
+    "fogDensity": 0.00006
+  },
+  "drone": {
+    "scale": 30,
+    "trailMaxPoints": 600
+  }
+}
