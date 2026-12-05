@@ -3,7 +3,7 @@ import Twin3DView from "./components/Twin3DView.jsx";
 import PosidoniaMapView from "./components/PosidoniaMapView.jsx";
 import SidebarPanel from "./components/SidebarPanel.jsx";
 import { BBOX, DRONE_CONFIG, ORIGIN, PROJECTION } from "./constants/geo.js";
-import { Box, Columns2, Map as MapIcon, MapPin, Play, Square } from "lucide-react";
+import { Box, Columns2, Map as MapIcon, MapPin, PanelRight, Play, Square } from "lucide-react";
 
 const INITIAL_TELEMETRY = {
   drone: {
@@ -37,6 +37,7 @@ export default function App() {
   const [focusTarget, setFocusTarget] = useState(null);
   const [missionError, setMissionError] = useState("");
   const [demoRunning, setDemoRunning] = useState(false);
+  const [showSidebar, setShowSidebar] = useState(false);
 
   // Active coastal geolocation key: automatically scans & saves Posidonia GPS coords
   const [autoGeolocate, setAutoGeolocate] = useState(true);
@@ -443,7 +444,14 @@ export default function App() {
             <span className={`dot ${wsConnected ? "live" : "offline"}`} />
             {wsConnected ? "WS /ws Connecté" : "WS En attente"}
           </div>
-          <div className="status-pill">{posidoniaSites.length} GPS Posidonia</div>
+          <button
+            className={`btn ${showSidebar ? "btn-primary" : ""}`}
+            onClick={() => setShowSidebar((v) => !v)}
+            title="Afficher / Masquer le panneau Sites, Alertes & Missions"
+          >
+            <PanelRight size={13} />
+            {showSidebar ? "Masquer Panneau" : `Sites & Missions (${posidoniaSites.length})`}
+          </button>
         </div>
       </header>
 
@@ -490,20 +498,23 @@ export default function App() {
           )}
         </div>
 
-        <SidebarPanel
-          posidoniaSites={posidoniaSites}
-          alerts={alerts}
-          missions={missions}
-          selectedAlert={selectedAlert}
-          onSelectAlert={setSelectedAlert}
-          onFocusLocation={(loc) => setFocusTarget({ ...loc, _ts: Date.now() })}
-          onUpdatePosidoniaStatus={handleUpdatePosidoniaStatus}
-          onDeletePosidonia={handleDeletePosidonia}
-          onResetPosidonia={handleResetPosidonia}
-          onCreateMission={handleCreateMission}
-          onCompleteMission={handleCompleteMission}
-          missionError={missionError}
-        />
+        {showSidebar && (
+          <SidebarPanel
+            posidoniaSites={posidoniaSites}
+            alerts={alerts}
+            missions={missions}
+            selectedAlert={selectedAlert}
+            onSelectAlert={setSelectedAlert}
+            onFocusLocation={(loc) => setFocusTarget({ ...loc, _ts: Date.now() })}
+            onUpdatePosidoniaStatus={handleUpdatePosidoniaStatus}
+            onDeletePosidonia={handleDeletePosidonia}
+            onResetPosidonia={handleResetPosidonia}
+            onCreateMission={handleCreateMission}
+            onCompleteMission={handleCompleteMission}
+            onClose={() => setShowSidebar(false)}
+            missionError={missionError}
+          />
+        )}
       </main>
     </div>
   );

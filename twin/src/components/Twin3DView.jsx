@@ -43,9 +43,11 @@ import {
   Layers,
   MapPin,
   Play,
+  SlidersHorizontal,
   Square,
   Thermometer,
   Waves,
+  X,
 } from "lucide-react";
 
 const { sin, cos, exp, hypot, min, max, atan2, PI } = Math;
@@ -486,6 +488,54 @@ function makeRockMesh(scene) {
   return m;
 }
 
+/* Shared boulder shape: used by the mesh AND by placement so urchins/corals sit exactly on the surface */
+const boulderShape = (nx, ny, nz) =>
+  1 +
+  0.22 * sin(nx * 2.3 + 1.1) * cos(nz * 2.1) + // big lumps
+  0.14 * sin(ny * 3.1 + nx * 2.7) +
+  0.05 * sin(ny * 18 + nx * 2.0) + // horizontal ledges (strata)
+  0.07 * sin(nx * 9 + ny * 7) * cos(nz * 8 - ny * 5) + // crags
+  0.03 * sin(nx * 21 + nz * 19); // fine roughness
+
+/* Large craggy boulder, flat base, crevices darkened via vertex colour. Unit width ~1 */
+function makeBoulderMesh(scene) {
+  const m = MeshBuilder.CreateIcoSphere("boulders", { radius: 0.5, subdivisions: 4, flat: false, updatable: true }, scene);
+  const P = m.getVerticesData(VertexBuffer.PositionKind),
+    I = m.getIndices(),
+    N = [],
+    C = new Float32Array((P.length / 3) * 4);
+  for (let i = 0; i < P.length / 3; i++) {
+    const x = P[i * 3],
+      y = P[i * 3 + 1],
+      z = P[i * 3 + 2],
+      l = hypot(x, y, z) || 1,
+      nx = x / l,
+      ny = y / l,
+      nz = z / l,
+      r = 0.5 * boulderShape(nx, ny, nz),
+      py = max(ny * r * 0.7, -0.2); // flattened base
+    P[i * 3] = nx * r;
+    P[i * 3 + 1] = py;
+    P[i * 3 + 2] = nz * r;
+    const cav = 0.5 + 0.5 * sin(nx * 9 + ny * 7) * cos(nz * 8 - ny * 5),
+      k = (0.62 + 0.3 * cav + 0.18 * (0.5 + 0.5 * ny)) * (py <= -0.199 ? 0.7 : 1);
+    C.set([0.92 * k, 0.9 * k, 0.86 * k, 1], i * 4);
+  }
+  VertexData.ComputeNormals(P, I, N);
+  m.updateVerticesData(VertexBuffer.PositionKind, P);
+  m.updateVerticesData(VertexBuffer.NormalKind, N);
+  m.setVerticesData(VertexBuffer.ColorKind, C);
+  const mt = new StandardMaterial("boulderMat", scene);
+  mt.diffuseColor = new Color3(1, 1, 1);
+  mt.specularColor = new Color3(0.06, 0.06, 0.06);
+  mt.emissiveColor = new Color3(0.09, 0.1, 0.1);
+  m.material = mt;
+  m.alwaysSelectAsActiveMesh = true;
+  m.isPickable = false;
+  m.isVisible = false;
+  return m;
+}
+
 /* Sea urchin: a ball with long spines */
 function makeUrchinMesh(scene) {
   const m = MeshBuilder.CreateIcoSphere("urchins", { radius: 0.5, subdivisions: 2, flat: false, updatable: true }, scene);
@@ -795,6 +845,8 @@ function Twin3DView({
   const [missionOn, setMissionOn] = useState(false);
   const [awaiting, setAwaiting] = useState(false);
   const [nozzle, setNozzle] = useState("off");
+  const [showLeftHud, setShowLeftHud] = useState(false);
+  const [showRightHud, setShowRightHud] = useState(false);
 
   const onManualMoveRef = useRef(onManualMoveDrone);
   useEffect(() => {
@@ -1052,9 +1104,10 @@ function Twin3DView({
     R.kelp.material = km;
     R.kelp.isVisible = false;
 
-    // Decor meshes (instanced): plate corals, rocks, urchins, fish
+    // Decor meshes (instanced): plate corals, rocks, boulders, urchins, fish
     R.coralMesh = makeCoralMesh(scene);
     R.rockMesh = makeRockMesh(scene);
+    R.boulderMesh = makeBoulderMesh(scene);
     R.urchinMesh = makeUrchinMesh(scene);
     R.fishMesh = makeFishMesh(scene);
 
@@ -1853,7 +1906,7 @@ function Twin3DView({
     }
   }, [alerts, terrainReady]);
 
-  /* ================= Meadows, kelp forest, corals, rocks, urchins, fish — streamed around the drone ================= */
+  /* ================= Meadows, kelp forest, corals, rocks, boulders, urchins, fish — streamed around the drone ================= */
   useEffect(() => {
     const scene = R.scene;
     if (!scene || !R.blades) return;
@@ -2135,9 +2188,106 @@ function Twin3DView({
         setInst(R.rockMesh, rms, rcs);
       }
 
-      /* ---- Plate corals + urchins ---- */
-      const corals = [],
-        urchins = [];
+      /* ---- Boulders with urchin colonies + plate corals on top ---- */
+      const B = [],
+        bCorals = [],
+        bUrchins = [];
+      const addBoulder = (x, z, seed, big) => {
+        if (B.length >= 90) return;
+        // keep clear of seagrass meadows
+        if (near.some((s) => hypot(x - s.x, z - s.z) < s.r * 1.3)) return;
+        const g = tY(x, z);
+        if (g == null || g > -8 || g < -105) return;
+        const w = big ? 18 + 22 * rnd(seed, 1) : 8 + 10 * rnd(seed, 1);
+        const sx = w * (0.9 + 0.4 * rnd(seed, 2)),
+          sy = min(w * (0.55 + 0.45 * rnd(seed, 3)), (-g - 4) / 0.35), // never reach the surface
+          sz = w * (0.8 + 0.4 * rnd(seed, 4));
+        B.push({ x, z, y: g + 0.12 * sy, sx, sy, sz, yaw: rnd(seed, 5) * PI * 2, seed, v: rnd(seed, 6), w });
+      };
+      // around each meadow
+      near.slice(0, 40).forEach((s) => {
+        const hs = hash(s.id);
+        for (let i = 0; i < 2; i++) {
+          const a = rnd(hs, i + 101) * PI * 2,
+            rr = s.r * (1.6 + 1.2 * rnd(hs, i + 111));
+          addBoulder(s.x + cos(a) * rr, s.z + sin(a) * rr, hs + i * 13, i === 0);
+        }
+      });
+      // ambient outcrops on a grid (deterministic, so they don't pop when the area is rebuilt)
+      {
+        const CELL = 150,
+          cx0 = Math.floor((f.x - 600) / CELL),
+          cx1 = Math.floor((f.x + 600) / CELL),
+          cz0 = Math.floor((f.z - 600) / CELL),
+          cz1 = Math.floor((f.z + 600) / CELL);
+        for (let cx = cx0; cx <= cx1; cx++)
+          for (let cz = cz0; cz <= cz1; cz++) {
+            if (rnd(cx * 1.3, cz * 2.1) > 0.22) continue;
+            addBoulder((cx + rnd(cx, cz + 1)) * CELL, (cz + rnd(cx + 1, cz)) * CELL, cx * 97 + cz * 31, rnd(cx, cz) > 0.4);
+          }
+      }
+      // point on the boulder surface for unit direction (nx,ny,nz) - mirrors makeBoulderMesh
+      const onBoulder = (b, nx, ny, nz) => {
+        const r = 0.5 * boulderShape(nx, ny, nz),
+          lx = nx * r * b.sx,
+          ly = max(ny * r * 0.7, -0.2) * b.sy,
+          lz = nz * r * b.sz,
+          c = cos(b.yaw),
+          s = sin(b.yaw);
+        return [b.x + lx * c + lz * s, b.y + ly, b.z - lx * s + lz * c];
+      };
+      B.forEach((b) => {
+        // urchin colony: a tight cluster on the sides/shoulder of the rock
+        if (rnd(b.seed, 20) < 0.75) {
+          const ca = rnd(b.seed, 21) * PI * 2,
+            cy = 0.05 + 0.5 * rnd(b.seed, 22),
+            n = 8 + Math.floor(10 * rnd(b.seed, 23));
+          for (let i = 0; i < n; i++) {
+            const a = ca + (rnd(b.seed, i + 30) - 0.5) * 1.1,
+              yy = max(-0.05, min(0.95, cy + (rnd(b.seed, i + 60) - 0.5) * 0.6)),
+              h = Math.sqrt(1 - yy * yy),
+              [ux, uy, uz] = onBoulder(b, cos(a) * h, yy, sin(a) * h),
+              sc = 2 + 2.5 * rnd(b.seed, i + 90);
+            bUrchins.push({ x: ux, y: uy, z: uz, sc, v: rnd(b.seed, i + 120), onRock: true });
+          }
+        }
+        // plate corals crowning the rock
+        const nc = rnd(b.seed, 24) < 0.7 ? 1 + Math.floor(2 * rnd(b.seed, 25)) : 0;
+        for (let i = 0; i < nc; i++) {
+          const a = rnd(b.seed, i + 150) * PI * 2,
+            yy = 0.55 + 0.4 * rnd(b.seed, i + 160),
+            h = Math.sqrt(1 - yy * yy),
+            [px, py, pz] = onBoulder(b, cos(a) * h, yy, sin(a) * h);
+          bCorals.push({
+            x: px,
+            y: py,
+            z: pz,
+            sc: min(14, 5 + b.w * 0.25 * rnd(b.seed, i + 170)),
+            yaw: rnd(b.seed, i + 180) * PI * 2,
+            v: rnd(b.seed, i + 190),
+          });
+        }
+      });
+      R.boulderMesh.isVisible = B.length > 0;
+      if (B.length) {
+        const ms = new Float32Array(B.length * 16),
+          cs = new Float32Array(B.length * 4);
+        B.forEach((b, i) => {
+          V1.set(b.sx, b.sy, b.sz);
+          Quaternion.FromEulerAnglesToRef(0, b.yaw, 0, Q);
+          V2.set(b.x, b.y, b.z);
+          Matrix.ComposeToRef(V1, Q, V2, M);
+          M.copyToArray(ms, i * 16);
+          const k = 0.8 + 0.3 * b.v,
+            tn = b.v < 0.4 ? [0.5, 0.46, 0.42] : b.v < 0.75 ? [0.55, 0.43, 0.33] : [0.4, 0.52, 0.38]; // grey / warm / algae-green
+          cs.set([tn[0] * k, tn[1] * k, tn[2] * k, 1], i * 4);
+        });
+        setInst(R.boulderMesh, ms, cs);
+      }
+
+      /* ---- Plate corals + urchins (scattered + the ones sitting on boulders) ---- */
+      const corals = [...bCorals],
+        urchins = [...bUrchins];
       near.slice(0, 36).forEach((s) => {
         const hs = hash(s.id);
         for (let i = 0; i < 2; i++) {
@@ -2330,215 +2480,249 @@ function Twin3DView({
       ))}
 
       <div className="hud-overlay">
-        <div className="hud-card">
-          <div className="hud-title">
-            <span>{uw ? "Sous l'eau" : "En vol"}</span>
-            <span style={{ color: wsConnected ? "#10b981" : "#f59e0b" }}>{fps} FPS</span>
-          </div>
-          <div className="telemetry-grid">
-            <div>
-              <div className="metric-label">Latitude</div>
-              <div className="metric-val">{d ? d.lat.toFixed(5) : "—"}</div>
-            </div>
-            <div>
-              <div className="metric-label">Longitude</div>
-              <div className="metric-val">{d ? d.lon.toFixed(5) : "—"}</div>
-            </div>
-            <div>
-              <div className="metric-label">Altitude / prof.</div>
-              <div className="metric-val" style={{ color: d && d.alt_m < 0 ? "#38bdf8" : undefined }}>
-                {d ? `${d.alt_m.toFixed(1)} m · ${Math.round(d.cap_deg)}°` : "—"}
-              </div>
-            </div>
-            <div>
-              <div className="metric-label">Vitesse</div>
-              <div className="metric-val">{d ? `${d.vitesse_ms.toFixed(1)} m/s` : "—"}</div>
-            </div>
-          </div>
-        </div>
-        <div className="hud-card">
-          <div className="hud-title">
-            <span>Carte embarquée</span>
-          </div>
-          <div className="perf-grid">
-            {[
-              ["Latence", perf && `${perf.latence_ms} ms`],
-              ["FPS IA", perf?.fps],
-              ["RAM", perf && `${perf.ram_mo} Mo`],
-              ["Puissance", perf && `${perf.puissance_w} W`],
-              ["Énergie/img", perf && `${perf.energie_j_par_image} J`],
-              ["Modèle", perf && `${perf.taille_modele_mo} Mo`],
-            ].map(([a, b]) => (
-              <div key={a}>
-                <div className="metric-label">{a}</div>
-                <div className="metric-val">{b ?? "—"}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="hud-card">
-          <div className="hud-actions">
-            <button className={`btn ${uwMode ? "btn-primary" : ""}`} onClick={() => setUwMode((v) => !v)}>
-              <Waves size={13} />
-              Mode sous-marin
-            </button>
-            <button className={`btn ${follow ? "btn-primary" : ""}`} onClick={() => setFollow((v) => !v)}>
-              <Crosshair size={13} />
-              {follow ? "Suivi drone" : "Suivre le drone"}
-            </button>
-            <button className="btn" onClick={() => zoom(0.55)}>
-              Proche
-            </button>
-            <button className="btn" onClick={() => zoom(1.8)}>
-              Loin
-            </button>
-            <button className={`btn ${showScan ? "btn-primary" : ""}`} onClick={() => setShowScan((v) => !v)}>
-              <Thermometer size={13} />
-              Analyse
-            </button>
-            <button className="btn" onClick={() => preset("dive")}>
-              <Waves size={13} />
-              Plongée
-            </button>
-            <button className="btn" onClick={() => preset("overview")}>
-              <Eye size={13} />
-              Golfe
-            </button>
-            <button className="btn" onClick={() => preset("gct")}>
-              <Compass size={13} />
-              Plantes GCT
-            </button>
-            <button className={`btn ${showMeadows ? "btn-primary" : ""}`} onClick={() => setShowMeadows((v) => !v)}>
-              <Layers size={13} />
-              Herbiers
-            </button>
-            {onTriggerGeolocate && (
-              <button className="btn btn-amber" onClick={onTriggerGeolocate} title="Raccourci : touche G">
-                <MapPin size={13} />
-                Capturer GPS [G]
+        {!showLeftHud ? (
+          <button className="btn pg3d-pill" onClick={() => setShowLeftHud(true)}>
+            <SlidersHorizontal size={13} />
+            Télémétrie &amp; Contrôles
+            <span style={{ color: wsConnected ? "#10b981" : "#f59e0b", marginLeft: 4 }}>
+              {fps} FPS
+            </span>
+          </button>
+        ) : (
+          <>
+            <div className="pg3d-drawer-bar">
+              <span>Télémétrie &amp; Contrôles</span>
+              <button className="pg3d-close" onClick={() => setShowLeftHud(false)} title="Masquer">
+                <X size={14} />
               </button>
-            )}
-            {onToggleAutoGeolocate && (
-              <button className={`btn ${autoGeolocate ? "btn-primary" : ""}`} onClick={onToggleAutoGeolocate}>
-                <MapPin size={13} />
-                Auto-Géoloc: {autoGeolocate ? "ON" : "OFF"}
-              </button>
-            )}
-          </div>
-          <div className="muted-line" style={{ fontSize: 10, marginTop: 6 }}>
-            WASD/Flèches : nager · Q/E : profondeur · G : sauver GPS · Shift+Clic : aller sur la côte
-          </div>
-          {lastGeolocEvent && (
-            <div className="coords-line" style={{ fontSize: 11, marginTop: 5 }}>
-              {lastGeolocEvent}
             </div>
-          )}
-        </div>
-      </div>
-
-      <div className="pg3d-right">
-        <div className="hud-card">
-          <div className="hud-title">
-            <span>Capteurs du drone</span>
-            <Thermometer size={14} />
-          </div>
-          <div className="pg3d-temp">
-            <div className="metric-val" style={{ fontSize: 26, color: tc }}>
-              {sensors ? sensors.temp_c.toFixed(1) : "—"}
-              <small> °C</small>
-            </div>
-            <div style={{ color: tc, fontSize: 12, fontWeight: 600 }}>{tl}</div>
-          </div>
-          <div className="pg3d-gauge">
-            <i style={{ left: `${tPct}%`, background: tc }} />
-            <b style={{ left: "42.8%" }} />
-            <b style={{ left: "57%" }} />
-          </div>
-          <div className="muted-line" style={{ fontSize: 10, marginTop: 3 }}>
-            Repères : 26 °C attention · 28 °C stress · 30 °C critique
-          </div>
-          <div className="pg3d-rows">
-            {rows.map(([a, b, bad]) => (
-              <div key={a} className={bad ? "bad" : ""}>
-                <span>{a}</span>
-                <b>{b}</b>
+            <div className="hud-card">
+              <div className="hud-title">
+                <span>{uw ? "Sous l'eau" : "En vol"}</span>
+                <span style={{ color: wsConnected ? "#10b981" : "#f59e0b" }}>{fps} FPS</span>
               </div>
-            ))}
-          </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-            {warn.map((w) => (
-              <div key={w} className="pg3d-warn">
-                {w}
-              </div>
-            ))}
-          </div>
-          <div className="muted-line" style={{ fontSize: 10, marginTop: 4 }}>
-            {R.tele?.sensors ? "Mesures du drone" : "Valeurs simulées"}
-          </div>
-        </div>
-        <div className="hud-card">
-          <div className="hud-title">
-            <span>Classification des herbiers</span>
-          </div>
-          {["posidonie", "cymodocee"].map((k) => {
-            const v = cover ? (k === "posidonie" ? cover.p : cover.c) : 0;
-            return (
-              <div key={k} className="pg3d-sp">
-                <span>
-                  <i style={{ background: css(SPECIES[k].c) }} />
-                  {SPECIES[k].label}
-                </span>
-                <b>{cover ? `${Math.round(v * 100)} %` : "—"}</b>
-                <div className="bar">
-                  <u style={{ width: `${v * 100}%`, background: css(SPECIES[k].c) }} />
+              <div className="telemetry-grid">
+                <div>
+                  <div className="metric-label">Latitude</div>
+                  <div className="metric-val">{d ? d.lat.toFixed(5) : "—"}</div>
+                </div>
+                <div>
+                  <div className="metric-label">Longitude</div>
+                  <div className="metric-val">{d ? d.lon.toFixed(5) : "—"}</div>
+                </div>
+                <div>
+                  <div className="metric-label">Altitude / prof.</div>
+                  <div className="metric-val" style={{ color: d && d.alt_m < 0 ? "#38bdf8" : undefined }}>
+                    {d ? `${d.alt_m.toFixed(1)} m · ${Math.round(d.cap_deg)}°` : "—"}
+                  </div>
+                </div>
+                <div>
+                  <div className="metric-label">Vitesse</div>
+                  <div className="metric-val">{d ? `${d.vitesse_ms.toFixed(1)} m/s` : "—"}</div>
                 </div>
               </div>
-            );
-          })}
-          <div className="muted-line" style={{ fontSize: 10 }}>
-            Indice de couverture à moins de 450 m ·{" "}
-            {posidoniaSites.some((x) => x.species) ? "classes du modèle" : "classes simulées"}
-          </div>
-        </div>
-        <div className="hud-card">
-          <div className="hud-title">
-            <span>Géolocalisation</span>
-            <Crosshair size={13} />
-          </div>
-          <div className="pg3d-geo">
-            <b>Drone</b>
-            <span>{d ? `${d.lat.toFixed(5)}°N ${d.lon.toFixed(5)}°E` : "—"}</span>
-          </div>
-          {geo.length === 0 && <div className="muted-line">Aucun herbier à moins de 650 m.</div>}
-          {geo.map((g) => (
-            <div key={g.id} className="pg3d-geo">
-              <b style={{ color: css(SPECIES[g.species].c) }}>
-                {SPECIES[g.species].label} #{g.id}
-              </b>
-              <span>
-                {g.lat.toFixed(5)}°N {g.lon.toFixed(5)}°E
-              </span>
-              <em>
-                {g.depth != null ? `-${Math.abs(g.depth)} m · ` : ""}
-                {Math.round(g.d)} m du drone · {STATUS_FR[g.status] || g.status}
-              </em>
             </div>
-          ))}
-        </div>
-        <div className="hud-card">
-          <div className="hud-title">
-            <span>Détections IA</span>
-          </div>
-          {log.length === 0 && (
-            <div className="muted-line">Rien de détecté pour l'instant. Approchez le drone d'un herbier ou d'une alerte.</div>
-          )}
-          {log.map((l) => (
-            <div key={l.id} className="pg3d-log">
-              <i style={{ background: css(l.c) }} />
-              {l.msg}
+            <div className="hud-card">
+              <div className="hud-title">
+                <span>Carte embarquée</span>
+              </div>
+              <div className="perf-grid">
+                {[
+                  ["Latence", perf && `${perf.latence_ms} ms`],
+                  ["FPS IA", perf?.fps],
+                  ["RAM", perf && `${perf.ram_mo} Mo`],
+                  ["Puissance", perf && `${perf.puissance_w} W`],
+                  ["Énergie/img", perf && `${perf.energie_j_par_image} J`],
+                  ["Modèle", perf && `${perf.taille_modele_mo} Mo`],
+                ].map(([a, b]) => (
+                  <div key={a}>
+                    <div className="metric-label">{a}</div>
+                    <div className="metric-val">{b ?? "—"}</div>
+                  </div>
+                ))}
+              </div>
             </div>
-          ))}
-        </div>
+            <div className="hud-card">
+              <div className="hud-actions">
+                <button className={`btn ${uwMode ? "btn-primary" : ""}`} onClick={() => setUwMode((v) => !v)}>
+                  <Waves size={13} />
+                  Mode sous-marin
+                </button>
+                <button className={`btn ${follow ? "btn-primary" : ""}`} onClick={() => setFollow((v) => !v)}>
+                  <Crosshair size={13} />
+                  {follow ? "Suivi drone" : "Suivre le drone"}
+                </button>
+                <button className="btn" onClick={() => zoom(0.55)}>
+                  Proche
+                </button>
+                <button className="btn" onClick={() => zoom(1.8)}>
+                  Loin
+                </button>
+                <button className={`btn ${showScan ? "btn-primary" : ""}`} onClick={() => setShowScan((v) => !v)}>
+                  <Thermometer size={13} />
+                  Analyse
+                </button>
+                <button className="btn" onClick={() => preset("dive")}>
+                  <Waves size={13} />
+                  Plongée
+                </button>
+                <button className="btn" onClick={() => preset("overview")}>
+                  <Eye size={13} />
+                  Golfe
+                </button>
+                <button className="btn" onClick={() => preset("gct")}>
+                  <Compass size={13} />
+                  Plantes GCT
+                </button>
+                <button className={`btn ${showMeadows ? "btn-primary" : ""}`} onClick={() => setShowMeadows((v) => !v)}>
+                  <Layers size={13} />
+                  Herbiers
+                </button>
+                {onTriggerGeolocate && (
+                  <button className="btn btn-amber" onClick={onTriggerGeolocate} title="Raccourci : touche G">
+                    <MapPin size={13} />
+                    Capturer GPS [G]
+                  </button>
+                )}
+                {onToggleAutoGeolocate && (
+                  <button className={`btn ${autoGeolocate ? "btn-primary" : ""}`} onClick={onToggleAutoGeolocate}>
+                    <MapPin size={13} />
+                    Auto-Géoloc: {autoGeolocate ? "ON" : "OFF"}
+                  </button>
+                )}
+              </div>
+              <div className="muted-line" style={{ fontSize: 10, marginTop: 6 }}>
+                WASD/Flèches : nager · Q/E : profondeur · G : sauver GPS · Shift+Clic : aller sur la côte
+              </div>
+              {lastGeolocEvent && (
+                <div className="coords-line" style={{ fontSize: 11, marginTop: 5 }}>
+                  {lastGeolocEvent}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+
+      <div className="pg3d-right" style={showRightHud ? undefined : { width: "auto" }}>
+        {!showRightHud ? (
+          <button className="btn pg3d-pill" onClick={() => setShowRightHud(true)}>
+            <Thermometer size={13} />
+            Capteurs &amp; Détections
+            {sensors && <span style={{ color: tc, marginLeft: 4 }}>{sensors.temp_c.toFixed(1)} °C</span>}
+          </button>
+        ) : (
+          <>
+            <div className="pg3d-drawer-bar">
+              <span>Capteurs &amp; Détections</span>
+              <button className="pg3d-close" onClick={() => setShowRightHud(false)} title="Masquer">
+                <X size={14} />
+              </button>
+            </div>
+            <div className="hud-card">
+              <div className="hud-title">
+                <span>Capteurs du drone</span>
+                <Thermometer size={14} />
+              </div>
+              <div className="pg3d-temp">
+                <div className="metric-val" style={{ fontSize: 26, color: tc }}>
+                  {sensors ? sensors.temp_c.toFixed(1) : "—"}
+                  <small> °C</small>
+                </div>
+                <div style={{ color: tc, fontSize: 12, fontWeight: 600 }}>{tl}</div>
+              </div>
+              <div className="pg3d-gauge">
+                <i style={{ left: `${tPct}%`, background: tc }} />
+                <b style={{ left: "42.8%" }} />
+                <b style={{ left: "57%" }} />
+              </div>
+              <div className="muted-line" style={{ fontSize: 10, marginTop: 3 }}>
+                Repères : 26 °C attention · 28 °C stress · 30 °C critique
+              </div>
+              <div className="pg3d-rows">
+                {rows.map(([a, b, bad]) => (
+                  <div key={a} className={bad ? "bad" : ""}>
+                    <span>{a}</span>
+                    <b>{b}</b>
+                  </div>
+                ))}
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                {warn.map((w) => (
+                  <div key={w} className="pg3d-warn">
+                    {w}
+                  </div>
+                ))}
+              </div>
+              <div className="muted-line" style={{ fontSize: 10, marginTop: 4 }}>
+                {R.tele?.sensors ? "Mesures du drone" : "Valeurs simulées"}
+              </div>
+            </div>
+            <div className="hud-card">
+              <div className="hud-title">
+                <span>Classification des herbiers</span>
+              </div>
+              {["posidonie", "cymodocee"].map((k) => {
+                const v = cover ? (k === "posidonie" ? cover.p : cover.c) : 0;
+                return (
+                  <div key={k} className="pg3d-sp">
+                    <span>
+                      <i style={{ background: css(SPECIES[k].c) }} />
+                      {SPECIES[k].label}
+                    </span>
+                    <b>{cover ? `${Math.round(v * 100)} %` : "—"}</b>
+                    <div className="bar">
+                      <u style={{ width: `${v * 100}%`, background: css(SPECIES[k].c) }} />
+                    </div>
+                  </div>
+                );
+              })}
+              <div className="muted-line" style={{ fontSize: 10 }}>
+                Indice de couverture à moins de 450 m ·{" "}
+                {posidoniaSites.some((x) => x.species) ? "classes du modèle" : "classes simulées"}
+              </div>
+            </div>
+            <div className="hud-card">
+              <div className="hud-title">
+                <span>Géolocalisation</span>
+                <Crosshair size={13} />
+              </div>
+              <div className="pg3d-geo">
+                <b>Drone</b>
+                <span>{d ? `${d.lat.toFixed(5)}°N ${d.lon.toFixed(5)}°E` : "—"}</span>
+              </div>
+              {geo.length === 0 && <div className="muted-line">Aucun herbier à moins de 650 m.</div>}
+              {geo.map((g) => (
+                <div key={g.id} className="pg3d-geo">
+                  <b style={{ color: css(SPECIES[g.species].c) }}>
+                    {SPECIES[g.species].label} #{g.id}
+                  </b>
+                  <span>
+                    {g.lat.toFixed(5)}°N {g.lon.toFixed(5)}°E
+                  </span>
+                  <em>
+                    {g.depth != null ? `-${Math.abs(g.depth)} m · ` : ""}
+                    {Math.round(g.d)} m du drone · {STATUS_FR[g.status] || g.status}
+                  </em>
+                </div>
+              ))}
+            </div>
+            <div className="hud-card">
+              <div className="hud-title">
+                <span>Détections IA</span>
+              </div>
+              {log.length === 0 && (
+                <div className="muted-line">Rien de détecté pour l'instant. Approchez le drone d'un herbier ou d'une alerte.</div>
+              )}
+              {log.map((l) => (
+                <div key={l.id} className="pg3d-log">
+                  <i style={{ background: css(l.c) }} />
+                  {l.msg}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
       </div>
 
       <div className="pg3d-bottom">
@@ -2612,5 +2796,9 @@ const CSS = `
 .pg3d-gate.open{background:rgba(168,85,247,.25);border:1px solid #a855f7;color:#e9d5ff}
 .pg3d-gate.blocked{background:rgba(239,68,68,.25);border:1px solid #ef4444;color:#fecaca}
 .pg3d-ask{display:flex;align-items:center;gap:18px}
+.pg3d-pill{background:rgba(9,23,32,0.88);border:1px solid var(--border);box-shadow:0 6px 18px rgba(0,0,0,0.35)}
+.pg3d-drawer-bar{display:flex;align-items:center;justify-content:space-between;background:rgba(9,23,32,0.94);border:1px solid var(--border);border-radius:10px;padding:6px 10px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--cyan)}
+.pg3d-close{display:inline-flex;align-items:center;justify-content:center;border:none;background:rgba(255,255,255,0.08);color:var(--text-main);border-radius:6px;width:22px;height:22px;cursor:pointer}
+.pg3d-close:hover{background:rgba(239,68,68,0.28);color:#fecaca}
 @media (prefers-reduced-motion:reduce){.pg3d-phase{animation:none}.pg3d-bar{transition:none}}
 `;

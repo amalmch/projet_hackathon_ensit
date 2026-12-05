@@ -7,6 +7,7 @@ import {
   Leaf,
   ShieldCheck,
   Trash2,
+  X,
 } from "lucide-react";
 
 const STATUS_LABELS = {
@@ -34,6 +35,7 @@ function SidebarPanel({
   onResetPosidonia,
   onCreateMission,
   onCompleteMission,
+  onClose,
   missionError,
 }) {
   const [tab, setTab] = useState("posidonia");
@@ -71,7 +73,7 @@ function SidebarPanel({
 
   return (
     <aside className="sidebar">
-      <div className="sidebar-tabs">
+      <div className="sidebar-tabs" style={{ gridTemplateColumns: onClose ? "1fr 1fr 1fr auto" : "repeat(3, 1fr)" }}>
         <button
           className={`sidebar-tab ${tab === "posidonia" ? "active" : ""}`}
           onClick={() => setTab("posidonia")}
@@ -90,6 +92,16 @@ function SidebarPanel({
         >
           Désinfection ({missions.length})
         </button>
+        {onClose && (
+          <button
+            className="sidebar-tab"
+            style={{ padding: "10px 12px" }}
+            onClick={onClose}
+            title="Fermer le panneau"
+          >
+            <X size={15} />
+          </button>
+        )}
       </div>
 
       <div className="sidebar-body">
