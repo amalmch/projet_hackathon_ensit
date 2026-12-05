@@ -71,6 +71,7 @@ export default function PosidoniaMapView({
 
   const [statusFilter, setStatusFilter] = useState("all");
   const [showMask, setShowMask] = useState(true);
+  const [basemap, setBasemap] = useState("satellite"); // "satellite" | "osm"
   const [pinMode, setPinMode] = useState(false);
   const [flyMode, setFlyMode] = useState(false);
   const [newPinStatus, setNewPinStatus] = useState("infected");
@@ -108,11 +109,19 @@ export default function PosidoniaMapView({
       style: {
         version: 8,
         sources: {
+          satellite: {
+            type: "raster",
+            tiles: [
+              "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+            ],
+            tileSize: 256,
+            attribution: "Esri World Imagery / PosidoniaGuard",
+          },
           osm: {
             type: "raster",
-            tiles: ["https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"],
+            tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
             tileSize: 256,
-            attribution: "CartoDB / PosidoniaGuard",
+            attribution: "OpenStreetMap / PosidoniaGuard",
           },
           seabedMask: {
             type: "image",
@@ -160,16 +169,27 @@ export default function PosidoniaMapView({
             paint: { "background-color": "#061620" },
           },
           {
+            id: "satellite-basemap",
+            type: "raster",
+            source: "satellite",
+            paint: {
+              "raster-opacity": 0.92,
+              "raster-brightness-max": 0.85,
+              "raster-saturation": -0.15,
+            },
+          },
+          {
             id: "osm-basemap",
             type: "raster",
             source: "osm",
-            paint: { "raster-opacity": 0.72 },
+            layout: { visibility: "none" },
+            paint: { "raster-opacity": 0.85 },
           },
           {
             id: "seabed-mask-layer",
             type: "raster",
             source: "seabedMask",
-            paint: { "raster-opacity": 0.62 },
+            paint: { "raster-opacity": 0.45 },
           },
           {
             id: "gabes-grid-layer",
@@ -380,6 +400,24 @@ export default function PosidoniaMapView({
       map.setLayoutProperty("seabed-mask-layer", "visibility", showMask ? "visible" : "none");
     }
   }, [showMask]);
+
+  // Switch between Esri Satellite and OpenStreetMap basemap
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !map.isStyleLoaded()) return;
+    if (map.getLayer("satellite-basemap") && map.getLayer("osm-basemap")) {
+      map.setLayoutProperty(
+        "satellite-basemap",
+        "visibility",
+        basemap === "satellite" ? "visible" : "none"
+      );
+      map.setLayoutProperty(
+        "osm-basemap",
+        "visibility",
+        basemap === "osm" ? "visible" : "none"
+      );
+    }
+  }, [basemap]);
 
   // Sync Posidonia saved sites
   useEffect(() => {
@@ -596,6 +634,14 @@ export default function PosidoniaMapView({
           <button className="btn btn-primary" onClick={onTriggerGeolocate || handleSaveUnderDrone} disabled={!telemetry?.drone}>
             <PlusCircle size={13} />
             Scanner GPS [G]
+          </button>
+
+          <button
+            className="btn"
+            onClick={() => setBasemap((b) => (b === "satellite" ? "osm" : "satellite"))}
+            title="Basculer fond Satellite / OpenStreetMap"
+          >
+            Fond: {basemap === "satellite" ? "Satellite" : "OSM"}
           </button>
 
           <button

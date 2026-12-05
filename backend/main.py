@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any
@@ -33,6 +34,7 @@ from backend.storage import (
     list_alerts,
     list_missions,
     list_posidonia_sites,
+    reset_posidonia_sites,
     save_alert,
     update_posidonia_status,
     upsert_posidonia_site,
@@ -268,6 +270,13 @@ async def api_delete_posidonia(site_id: str) -> dict[str, Any]:
     return {"deleted": site_id}
 
 
+@app.post("/api/posidonia/reset")
+async def api_reset_posidonia() -> list[dict[str, Any]]:
+    sites = reset_posidonia_sites()
+    await manager.broadcast({"posidonia_reset": sites})
+    return sites
+
+
 @app.get("/api/posidonia/export.geojson")
 def api_export_posidonia_geojson() -> JSONResponse:
     sites = list_posidonia_sites()
@@ -413,12 +422,12 @@ async def api_geolocate_scan(req: GeolocateScanRequest) -> dict[str, Any]:
             "reason": scan.get("reason", "Aucune Posidonia detectee ici"),
         }
 
-    # Spatial deduplication (~160m) for auto-scan so map stays clean
+    # Spatial deduplication (~450m) for auto-scan so map stays crisp and readable
     existing = list_posidonia_sites()
     if not req.force:
         for s in existing:
             dist_m = math.hypot((s["lon"] - lon) * SCALE_X, (s["lat"] - lat) * SCALE_Z)
-            if dist_m < 160.0:
+            if dist_m < 450.0:
                 return {
                     "detected": True,
                     "saved": False,
@@ -431,8 +440,7 @@ async def api_geolocate_scan(req: GeolocateScanRequest) -> dict[str, Any]:
                     "reason": f"Site deja enregistre a {int(dist_m)}m ({s['id']})",
                 }
 
-    site_num = len(existing) + 101
-    site_id = f"POS-GPS-{site_num:03d}"
+    site_id = f"POS-GPS-{uuid.uuid4().hex[:6].upper()}"
     saved_site = upsert_posidonia_site(
         {
             "id": site_id,

@@ -131,17 +131,17 @@ export default function App() {
     return () => window.removeEventListener("keydown", onGlobalKey);
   }, [handleTriggerGeolocate]);
 
-  // Auto-geolocate whenever the drone moves >= 160m along the Gabes coast
+  // Auto-geolocate when diving/inspecting near or under water and moving >= 500m
   useEffect(() => {
     const d = telemetry?.drone;
-    if (!d || !autoGeolocateRef.current) return;
+    if (!d || !autoGeolocateRef.current || d.alt_m >= 10) return;
     const prev = lastScannedPosRef.current;
     if (prev) {
       const distM = Math.hypot(
         (d.lon - prev.lon) * PROJECTION.scaleX,
         (d.lat - prev.lat) * PROJECTION.scaleZ
       );
-      if (distM < 160) return;
+      if (distM < 500) return;
     }
     lastScannedPosRef.current = { lat: d.lat, lon: d.lon };
     runGeolocationScan(d, false);
@@ -267,6 +267,11 @@ export default function App() {
             return;
           }
 
+          if (Array.isArray(msg.posidonia_reset)) {
+            setPosidoniaSites(msg.posidonia_reset);
+            return;
+          }
+
           if (msg.mission && typeof msg.mission === "object") {
             const m = msg.mission;
             setMissions((prev) => {
@@ -330,6 +335,18 @@ export default function App() {
       console.error("Error deleting Posidonia site:", err);
     }
   }, []);
+
+  const handleResetPosidonia = useCallback(async () => {
+    try {
+      const res = await fetch("/api/posidonia/reset", { method: "POST" });
+      if (res.ok) {
+        setPosidoniaSites(await res.json());
+        loadInitialData();
+      }
+    } catch (err) {
+      console.error("Error resetting Posidonia sites:", err);
+    }
+  }, [loadInitialData]);
 
   const handleCreateMission = useCallback(async (payload) => {
     setMissionError("");
@@ -482,6 +499,7 @@ export default function App() {
           onFocusLocation={(loc) => setFocusTarget({ ...loc, _ts: Date.now() })}
           onUpdatePosidoniaStatus={handleUpdatePosidoniaStatus}
           onDeletePosidonia={handleDeletePosidonia}
+          onResetPosidonia={handleResetPosidonia}
           onCreateMission={handleCreateMission}
           onCompleteMission={handleCompleteMission}
           missionError={missionError}

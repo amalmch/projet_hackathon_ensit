@@ -31,6 +31,7 @@ export default function SidebarPanel({
   onFocusLocation,
   onUpdatePosidoniaStatus,
   onDeletePosidonia,
+  onResetPosidonia,
   onCreateMission,
   onCompleteMission,
   missionError,
@@ -106,6 +107,18 @@ export default function SidebarPanel({
                   <div className="metric-val" style={{ color: "#7dd3fc" }}>{disinfectedCount}</div>
                 </div>
               </div>
+              {onResetPosidonia && (
+                <div style={{ marginTop: 8, display: "flex", justifyContent: "flex-end" }}>
+                  <button
+                    className="btn"
+                    style={{ fontSize: 11, padding: "4px 9px" }}
+                    onClick={onResetPosidonia}
+                    title="Supprimer les doublons et revenir aux sites de base"
+                  >
+                    Réinitialiser les sites
+                  </button>
+                </div>
+              )}
             </div>
 
             {posidoniaSites.map((site) => (

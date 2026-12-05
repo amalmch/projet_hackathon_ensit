@@ -69,6 +69,41 @@ def init_db() -> None:
         count = conn.execute("SELECT COUNT(*) FROM posidonia_sites").fetchone()[0]
         if count == 0:
             _seed_initial_data(conn)
+        elif count > 80:
+            _dedupe_excess_sites(conn)
+
+
+def _dedupe_excess_sites(conn: sqlite3.Connection, min_dist_m: float = 450.0) -> None:
+    """Keep baseline POS-001..POS-005 and prune overly dense auto-scanned duplicates."""
+    rows = conn.execute("SELECT * FROM posidonia_sites ORDER BY detected_at ASC, id ASC").fetchall()
+    kept: list[tuple[float, float]] = []
+    to_delete: list[str] = []
+    for r in rows:
+        lat, lon = float(r["lat"]), float(r["lon"])
+        is_baseline = str(r["id"]).startswith("POS-00") and len(str(r["id"])) == 7
+        if is_baseline:
+            kept.append((lat, lon))
+            continue
+        too_close = any(
+            math.hypot((lon - klon) * 92439.0, (lat - klat) * 110922.0) < min_dist_m
+            for klat, klon in kept
+        )
+        if too_close:
+            to_delete.append(r["id"])
+        else:
+            kept.append((lat, lon))
+    if to_delete:
+        conn.executemany("DELETE FROM posidonia_sites WHERE id = ?", [(sid,) for sid in to_delete])
+        conn.commit()
+
+
+def reset_posidonia_sites() -> list[dict[str, Any]]:
+    with _connect() as conn:
+        conn.execute("DELETE FROM posidonia_sites")
+        conn.execute("DELETE FROM alerts")
+        conn.commit()
+        _seed_initial_data(conn)
+    return list_posidonia_sites()
 
 
 def _seed_initial_data(conn: sqlite3.Connection) -> None:
