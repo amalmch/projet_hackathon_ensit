@@ -83,49 +83,46 @@ class DroneMissionSimulator:
         t_lat, t_lon, t_status, t_name, t_cause, t_notes = self.TARGETS[target_idx]
         c = self.step % cycle_len
 
-        # Fast, smooth 18-step cycle: sky -> dive -> inspect plants -> disinfect -> transit
-        if c < 5:
-            frac = c / 4.0
-            lat = t_lat + (1.0 - frac) * 0.0055 * math.cos(target_idx * 1.7)
-            lon = t_lon + (1.0 - frac) * 0.0070 * math.sin(target_idx * 1.7)
-            alt_m = 72.0 - frac * 54.0  # +72m -> +18m
+        # Continuous 18-step cycle: fly in sky from previous target -> dive -> inspect -> disinfect
+        prev_idx = (target_idx - 1) % len(self.TARGETS)
+        p_lat = ORIGIN_LAT if self.step < cycle_len else self.TARGETS[prev_idx][0]
+        p_lon = ORIGIN_LON if self.step < cycle_len else self.TARGETS[prev_idx][1]
+
+        if c < 6:
+            frac = c / 5.0
+            lat = p_lat + (t_lat - p_lat) * frac
+            lon = p_lon + (t_lon - p_lon) * frac
+            alt_m = 45.0 + 42.0 * math.sin(frac * math.pi * 0.8) - 25.0 * frac
             phase = "Surveillance Aerienne"
             spraying = False
-        elif c < 8:
-            frac = (c - 5) / 2.0
+        elif c < 9:
+            frac = (c - 6) / 2.0
             angle = frac * 0.7
             lat = t_lat + 0.0004 * math.sin(angle)
             lon = t_lon + 0.0005 * math.cos(angle)
-            alt_m = 18.0 - frac * 66.0  # +18m -> -48m (dives through y=0)
+            alt_m = 20.0 - frac * 68.0  # +20m -> -48m (dives through y=0)
             phase = "Plongee Sous-Marine"
             spraying = False
-        elif c < 13:
-            frac = (c - 8) / 4.0
+        elif c < 14:
+            frac = (c - 9) / 4.0
             angle = frac * math.pi * 2.0
             lat = t_lat + 0.0004 * math.sin(angle)
             lon = t_lon + 0.0005 * math.cos(angle)
             alt_m = -48.0 - 6.0 * math.sin(frac * math.pi)
             phase = "Inspection Plantes (Sous l'eau)"
             spraying = False
-        elif c < 16:
-            frac = (c - 13) / 2.0
+        else:
+            frac = (c - 14) / 3.0
             lat = t_lat + 0.00035 * math.cos(frac * math.pi)
             lon = t_lon + 0.00035 * math.sin(frac * math.pi)
             if t_status == "infected":
-                alt_m = -20.0 + frac * 48.0
+                alt_m = -20.0 + frac * 65.0
                 phase = "Epandage Remede (Zone Infectee)"
-                spraying = frac > 0.3
+                spraying = frac > 0.25
             else:
-                alt_m = -36.0 + frac * 86.0
+                alt_m = -36.0 + frac * 81.0
                 phase = "Remontee (Herbier Sain Protege)"
                 spraying = False
-        else:
-            frac = (c - 16) / 2.0
-            lat = t_lat + frac * 0.003 * math.cos((target_idx + 1) * 1.7)
-            lon = t_lon + frac * 0.004 * math.sin((target_idx + 1) * 1.7)
-            alt_m = 28.0 + frac * 44.0
-            phase = "Transit Aerien"
-            spraying = False
 
         lat, lon = clamp_to_box(lat, lon)
         dx_m = (lon - self.prev_lon) * SCALE_X
