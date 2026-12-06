@@ -1,0 +1,4 @@
+{"tflite_int8": {"telephone": "Samsung Galaxy A04e (SM-A042F/DS), MediaTek Helio P35, 3 Go RAM, Android 14",
+  "accelerateur": "GPU (repli CPU automatique)", "entree": "640x640, lot 1", "iterations": 50,
+  "fps": 0.626, "p50_ms": 1570.693, "p95_ms": 1719.524, "moy_ms": 1597.712, "ram_mo": 564.254,
+  "puissance_w": 1.527, "energie_j_image": 2.440, "temp_debut_c": 23.3, "temp_fin_c": 24.0, "taille_mo": 10.179, "map50_95": 0.4526}}

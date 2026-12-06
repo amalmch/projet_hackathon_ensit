@@ -1,0 +1,40 @@
+PosidoniaGuard · paramètres, versions et graines (reproductibilité)
+=====================================================================
+Python 3.13.18 · évaluation / quantification / YOLO 2 : Linux x86_64, CPU 2 cœurs
+Bibliothèques : ultralytics 8.4.227, torch 2.14.1, torchvision 0.29.2, numpy 2.5.3, opencv-python-headless 5.0.0.93, pillow 12.3.0, scikit-learn 1.9.1, fastapi 0.165.1, uvicorn 0.54.0, transformers 5.26.0, onnx 1.23.2, onnxruntime 1.29.0, litert-torch 0.10.0, pycocotools 2.0.11, sahi 0.14.2
+Plateforme : Node.js 24, n8n 2.50.7, Vite + React + Babylon.js + MapLibre ; Flutter (ultralytics_yolo ^0.8.1) pour le téléphone
+
+Données : mergeddata.v8i.yolov11 (Roboflow), split officiel train 4 488 / val 494 / test 413 images
+  - polygones convertis en boîtes englobantes (preparer_dataset, commun.py) ; classes 0 = cymodocée, 1 = posidonie
+  - data_propre (6_dataset_propre.py) : 66 quasi-doublons du test retirés de train/val (dHash ≤ 4 bits / 64),
+    équilibrage des images par répétition : 2 788 cymodocée / 2 788 posidonie ; test inchangé
+
+YOLO 1 (espèce) · baseline P2
+  modèle yolo11s.pt (poids COCO publics), imgsz 640, 40 époques, graine 42, lot 16, patience 15, AdamW lr0 0,00167, cosinus,
+  augmentations : mosaïque 1,0 (close_mosaic 10), mixup 0,1, fliplr 0,5, flipud 0,3, degrees 10, scale 0,5, hsv 0,015/0,7/0,4, AMP, GPU
+  9,43 M paramètres / 21,7 GFLOPs (9,41 M / 21,4 GFLOPs après fusion Conv+BN)
+  évaluation test : conf 0.001, IoU NMS 0.6 (mAP) ; conf 0.25, IoU 0.45 (matrice de confusion, indice de couverture)
+  quantification : ONNX Runtime INT8 dynamique ; LiteRT INT8 (calibration 200 images d'entraînement), 640×640
+  SAHI : tuiles 320 (chevauchement 0.2) et 416 (0.25), fusion NMS ; variante hybride = normal + petites boîtes des tuiles
+
+YOLO 1 · configuration améliorée (à lancer, 3 graines 42 / 0 / 1)
+  yolo detect train model=best.pt data=sorties/data_propre.yaml epochs=60 patience=20 imgsz=640 batch=-1
+       deterministic=True cos_lr=True close_mosaic=10 flipud=0.5 degrees=10 hsv_h=0.005 mixup=0.1 seed=<graine>
+
+YOLO 2 (sain / infecté) · classification des découpes
+  yolo26n-cls.pt et yolo11n-cls.pt, imgsz 192, 30 époques, batch 32, patience 15, graines 0 / 1 / 2, CPU
+  augmentations fliplr 0.5, flipud 0.5, degrees 15, hsv_h 0.005 ; découpes infectées répétées ×2 dans train
+  seuil de décision choisi sur la validation (meilleur F1), appliqué tel quel au test
+  étiquettes : 640 découpes étiquetées à la main (2 lots, 2 annotateurs), « incertain » exclu
+
+Transformer de gravité : SegFormer-B0 (pg_severity, 3,7 M paramètres), masques fond / tissu sain / tissu abîmé ;
+  données : 517 découpes étiquetées à la main, pseudo-masques couleur corrigés par l'étiquette humaine
+  (python -m pg_severity.donnees_humaines), train 431 (1/6 validation) / test 86 ;
+  entraînement : python -m pg_severity.train --data donnees_gravite/train --epochs 30 --size 128 --batch 16
+  --no-pretrained --seed 0|1|2 (AdamW 3e-4, poids de classe) ; modèle livré : graine 2 (meilleur mIoU de validation) ;
+  évaluation : python -m pg_severity.evaluer_humain --modeles models/gravite_s0 models/gravite_s1 models/gravite_s2
+  seuils : < 10 % très peu infecté · 10–40 % moyennement · ≥ 40 % critique (Wasting Index, Burdick et al. 1993)
+
+Indice de couverture (7_indice_couverture.py) : union des boîtes par espèce / surface de l'image, conf ≥ 0.25
+Courbe de Pareto (8_pareto.py) : mAP50-95 test vs latence p50 ; énergie/image = puissance (W) × latence (s)
+Agents n8n : 7 workflows (pg-agents/n8n/workflows, identifiants fixes pgAgent01…07), LLM Groq llama-3.3-70b-versatile

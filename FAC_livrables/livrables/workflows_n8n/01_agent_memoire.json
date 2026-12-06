@@ -1,0 +1,155 @@
+{
+ "id": "pgAgent01Memoire",
+ "name": "PG · Agent Mémoire (questions sur les herbiers)",
+ "nodes": [
+  {
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "pg-memoire",
+    "options": {},
+    "responseMode": "responseNode"
+   },
+   "id": "1423de78-b418-5205-bddd-e5c3e2c7de09",
+   "name": "Webhook pg-memoire",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    -400,
+    0
+   ],
+   "webhookId": "c3b57200-276b-5067-983d-272ef03b4abb"
+  },
+  {
+   "parameters": {
+    "jsCode": "// Adresses des services : à modifier ici si besoin (aucun secret).\nconst conf = {\"api\": \"http://127.0.0.1:8100\", \"n8n\": \"http://127.0.0.1:5678\"};\nconst entree = $input.first().json;\n// Webhook : les données sont dans body ; déclencheur horaire : objet vide.\nreturn [{ json: { ...conf, entree: entree.body ?? {}, declencheur: entree.body ? 'webhook' : 'horaire' } }];"
+   },
+   "id": "d7118b2f-c8bb-5dd0-82ff-960729a0b78a",
+   "name": "Config",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    -180,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "const C = $('Config').first().json;\nconst get = (p) => this.helpers.httpRequest({ method: 'GET', url: C.api + p, json: true });\n\nconst [zones, alertes, missions, journal] = await Promise.all([\n  get('/zones'), get('/alertes'), get('/missions?limite=5'), get('/agents/journal?limite=15')]);\nconst enCours = alertes.filter(a => !String(a.statut).startsWith('clos'));\nconst q = (C.entree.question || 'Quel est l’état des herbiers et où faut-il envoyer le drone en priorité ?').slice(0, 600);\nconst fiche = zones.map(z => {\n  const d = z.dernier_passage;\n  return `- ${z.nom} (${z.lat.toFixed(5)}, ${z.lon.toFixed(5)}, origine ${z.origine}) : ` + (d\n    ? `couverture ${(d.couverture*100).toFixed(0)} %, nécrose ${(d.necrose*100).toFixed(0)} %, évolution ${d.evolution_pct ?? '—'} %, dernier passage ${d.t.slice(0,10)}`\n    : 'jamais visitée');\n}).join('\\n');\nconst al = enCours.map(a => `- [${a.type}, ${a.statut}] ${a.message}`).join('\\n') || '- aucune';\nconst prompt = `Question de l'équipe : ${q}\\n\\nMémoire des zones :\\n${fiche || '- aucune zone'}\\n\\nAlertes en cours :\\n${al}\\n\\n` +\n  `Dernières missions : ${missions.map(m => `#${m.id} ${m.type} (${m.statut})`).join(', ') || 'aucune'}.\\n` +\n  `Réponds en 5 phrases maximum, avec des noms de zones et des chiffres tirés de ces données.`;\nconst prio = zones.filter(z => !z.dernier_passage).map(z => z.nom);\nconst secours = `${zones.length} zone(s) en mémoire, ${enCours.length} alerte(s) en cours` +\n  (enCours.length ? ` (${enCours.map(a => a.type).join(', ')})` : '') + '.' +\n  (prio.length ? ` Zones jamais visitées : ${prio.join(', ')}.` : '');\nreturn [{ json: { question: q, prompt, secours, n_zones: zones.length, n_alertes: enCours.length } }];"
+   },
+   "id": "ea19e2e4-55dd-5084-947a-c332165858cf",
+   "name": "Lire la mémoire",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    40,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/ia/rediger",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ agent: 'Mémoire', prompt: $json.prompt, secours: $json.secours }) }}"
+   },
+   "id": "1f90f6a3-4986-549b-b5f7-8e209ab7b450",
+   "name": "Répondre (LLM)",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    260,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "respondWith": "json",
+    "responseBody": "={{ JSON.stringify({ question: $('Lire la mémoire').first().json.question, reponse: $json.texte, source: $json.source }) }}",
+    "options": {}
+   },
+   "id": "f47c0bf3-7fa2-5da0-87b3-ff07c994a770",
+   "name": "Réponse",
+   "type": "n8n-nodes-base.respondToWebhook",
+   "typeVersion": 1.1,
+   "position": [
+    480,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "content": "## Agent Mémoire\nRépond aux questions de l'équipe à partir de la mémoire (zones, passages, alertes, missions).\n\nPOST /webhook/pg-memoire  {\"question\": \"…\"}\n→ {reponse, source}. La plateforme peut l'afficher dans une boîte « Demander aux agents ».",
+    "height": 260,
+    "width": 420
+   },
+   "id": "e6ffb16a-7d13-578b-91c3-1f55976dc44c",
+   "name": "Note",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    -620,
+    -120
+   ]
+  }
+ ],
+ "connections": {
+  "Webhook pg-memoire": {
+   "main": [
+    [
+     {
+      "node": "Config",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Config": {
+   "main": [
+    [
+     {
+      "node": "Lire la mémoire",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Lire la mémoire": {
+   "main": [
+    [
+     {
+      "node": "Répondre (LLM)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Répondre (LLM)": {
+   "main": [
+    [
+     {
+      "node": "Réponse",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "active": false,
+ "settings": {
+  "executionOrder": "v1",
+  "saveManualExecutions": true
+ },
+ "pinData": {},
+ "meta": {
+  "templateCredsSetupCompleted": true
+ },
+ "tags": []
+}

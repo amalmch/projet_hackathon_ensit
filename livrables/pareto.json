@@ -56,6 +56,17 @@
    "fps_par_w": null
   },
   {
+   "nom": "tflite_int8",
+   "map50_95": 0.4526,
+   "taille_mo": 10.18,
+   "latence_ms": 1570.693,
+   "p95_ms": 1719.524,
+   "source_latence": "téléphone",
+   "puissance_w": 1.527,
+   "energie_j_image": 2.398,
+   "fps_par_w": 0.42
+  },
+  {
    "nom": "sahi_320_chev20",
    "map50_95": 0.0437,
    "latence_ms": 2547.8,

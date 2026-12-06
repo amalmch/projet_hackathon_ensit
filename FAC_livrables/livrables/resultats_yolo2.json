@@ -1,0 +1,199 @@
+{
+ "repartition": {
+  "train": {
+   "sain": 244,
+   "infecte": 202
+  },
+  "val": {
+   "sain": 61,
+   "infecte": 25
+  },
+  "test": {
+   "sain": 68,
+   "infecte": 18
+  }
+ },
+ "modeles": {
+  "yolo26n-cls.pt": {
+   "parametres_M": 2.81,
+   "gflops": 0.296,
+   "imgsz": 192,
+   "agregat": {
+    "exactitude": {
+     "moyenne": 0.7596899224806202,
+     "ecart_type": 0.019763641525553464
+    },
+    "precision_infecte": {
+     "moyenne": 0.4383295194508009,
+     "ecart_type": 0.03462908730931327
+    },
+    "rappel_infecte": {
+     "moyenne": 0.5,
+     "ecart_type": 0.0
+    },
+    "f1_infecte": {
+     "moyenne": 0.4663983624189016,
+     "ecart_type": 0.020049527540872553
+    },
+    "latence_p50_ms": {
+     "moyenne": 6.061787666662137,
+     "ecart_type": 0.5284702379037766
+    },
+    "latence_p95_ms": {
+     "moyenne": 9.00309236667832,
+     "ecart_type": 2.315739416486813
+    }
+   },
+   "runs": [
+    {
+     "exactitude": 0.7790697674418605,
+     "precision_infecte": 0.47368421052631576,
+     "rappel_infecte": 0.5,
+     "f1_infecte": 0.4864864864864865,
+     "matrice": {
+      "sain→sain": 58,
+      "sain→infecte": 10,
+      "infecte→sain": 9,
+      "infecte→infecte": 9
+     },
+     "seuil": 0.45,
+     "f1_seuil_0_5": 0.45714285714285713,
+     "latence_p50_ms": 5.7684020000010605,
+     "latence_p95_ms": 10.238569100010864,
+     "n": 86,
+     "graine": 0,
+     "duree_min": 4.0
+    },
+    {
+     "exactitude": 0.7325581395348837,
+     "precision_infecte": 0.391304347826087,
+     "rappel_infecte": 0.5,
+     "f1_infecte": 0.4390243902439025,
+     "matrice": {
+      "sain→sain": 54,
+      "sain→infecte": 14,
+      "infecte→sain": 9,
+      "infecte→infecte": 9
+     },
+     "seuil": 0.35,
+     "f1_seuil_0_5": 0.43750000000000006,
+     "latence_p50_ms": 6.803765999961797,
+     "latence_p95_ms": 11.011981400054067,
+     "n": 86,
+     "graine": 1,
+     "duree_min": 4.6
+    },
+    {
+     "exactitude": 0.7674418604651163,
+     "precision_infecte": 0.45,
+     "rappel_infecte": 0.5,
+     "f1_infecte": 0.4736842105263158,
+     "matrice": {
+      "sain→sain": 57,
+      "sain→infecte": 11,
+      "infecte→sain": 9,
+      "infecte→infecte": 9
+     },
+     "seuil": 0.6,
+     "f1_seuil_0_5": 0.5,
+     "latence_p50_ms": 5.613195000023552,
+     "latence_p95_ms": 5.758726599970032,
+     "n": 86,
+     "graine": 2,
+     "duree_min": 4.4
+    }
+   ]
+  },
+  "yolo11n-cls.pt": {
+   "parametres_M": 2.81,
+   "gflops": 0.296,
+   "imgsz": 192,
+   "agregat": {
+    "exactitude": {
+     "moyenne": 0.7674418604651163,
+     "ecart_type": 0.03423163126483662
+    },
+    "precision_infecte": {
+     "moyenne": 0.45669934640522875,
+     "ecart_type": 0.12323879949188396
+    },
+    "rappel_infecte": {
+     "moyenne": 0.3148148148148148,
+     "ecart_type": 0.05237828008789241
+    },
+    "f1_infecte": {
+     "moyenne": 0.3625485625485625,
+     "ecart_type": 0.04255184296592651
+    },
+    "latence_p50_ms": {
+     "moyenne": 6.1844773333632475,
+     "ecart_type": 0.4577818862040069
+    },
+    "latence_p95_ms": {
+     "moyenne": 7.069465100050819,
+     "ecart_type": 1.1667171597815102
+    }
+   },
+   "runs": [
+    {
+     "exactitude": 0.813953488372093,
+     "precision_infecte": 0.625,
+     "rappel_infecte": 0.2777777777777778,
+     "f1_infecte": 0.3846153846153846,
+     "matrice": {
+      "sain→sain": 65,
+      "sain→infecte": 3,
+      "infecte→sain": 13,
+      "infecte→infecte": 5
+     },
+     "seuil": 0.7,
+     "f1_seuil_0_5": 0.375,
+     "latence_p50_ms": 6.61052300006304,
+     "latence_p95_ms": 8.597949100010279,
+     "n": 86,
+     "graine": 0,
+     "duree_min": 2.3
+    },
+    {
+     "exactitude": 0.7558139534883721,
+     "precision_infecte": 0.4117647058823529,
+     "rappel_infecte": 0.3888888888888889,
+     "f1_infecte": 0.39999999999999997,
+     "matrice": {
+      "sain→sain": 58,
+      "sain→infecte": 10,
+      "infecte→sain": 11,
+      "infecte→infecte": 7
+     },
+     "seuil": 0.45,
+     "f1_seuil_0_5": 0.39999999999999997,
+     "latence_p50_ms": 6.393604000095365,
+     "latence_p95_ms": 6.843410700071217,
+     "n": 86,
+     "graine": 1,
+     "duree_min": 4.2
+    },
+    {
+     "exactitude": 0.7325581395348837,
+     "precision_infecte": 0.3333333333333333,
+     "rappel_infecte": 0.2777777777777778,
+     "f1_infecte": 0.303030303030303,
+     "matrice": {
+      "sain→sain": 58,
+      "sain→infecte": 10,
+      "infecte→sain": 13,
+      "infecte→infecte": 5
+     },
+     "seuil": 0.5,
+     "f1_seuil_0_5": 0.303030303030303,
+     "latence_p50_ms": 5.549304999931337,
+     "latence_p95_ms": 5.7670355000709606,
+     "n": 86,
+     "graine": 2,
+     "duree_min": 3.1
+    }
+   ]
+  }
+ },
+ "meilleur": "/home/claude/yolo2/runs/final_yolo26n-cls_s0/weights/best.pt"
+}

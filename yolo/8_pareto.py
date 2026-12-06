@@ -41,38 +41,40 @@ def main():
     tel = json.loads(Path(a.telephone).read_text()) if a.telephone else {}
     pts = []
     for nom, f in q.items():
-        t = tel.get(nom, {})
-        p = {"nom": nom, "map50_95": f["map50_95"], "taille_mo": f["taille_mo"],
-             "latence_ms": t.get("p50_ms", f["latence_cpu_ici"]["p50_ms"]),
-             "p95_ms": t.get("p95_ms", f["latence_cpu_ici"]["p95_ms"]),
-             "source_latence": "téléphone" if t else "processeur de développement",
-             "puissance_w": t.get("puissance_w")}
-        p["energie_j_image"] = round(p["puissance_w"] * p["latence_ms"] / 1000, 3) if p["puissance_w"] else None
-        p["fps_par_w"] = round((1000 / p["latence_ms"]) / p["puissance_w"], 2) if p["puissance_w"] else None
-        pts.append(p)
+        pts.append({"nom": nom, "map50_95": f["map50_95"], "taille_mo": f["taille_mo"], "latence_ms": f["latence_cpu_ici"]["p50_ms"],
+                    "p95_ms": f["latence_cpu_ici"]["p95_ms"], "source_latence": "processeur de développement",
+                    "puissance_w": None, "energie_j_image": None, "fps_par_w": None})
+        t = tel.get(nom)
+        if t:   # point séparé : on ne mélange pas les appareils sur le même front
+            p = {"nom": nom, "map50_95": t.get("map50_95", f["map50_95"]), "taille_mo": f["taille_mo"], "latence_ms": t["p50_ms"],
+                 "p95_ms": t["p95_ms"], "source_latence": "téléphone", "puissance_w": t.get("puissance_w")}
+            p["energie_j_image"] = round(p["puissance_w"] * p["latence_ms"] / 1000, 3) if p["puissance_w"] else None
+            p["fps_par_w"] = round((1000 / p["latence_ms"]) / p["puissance_w"], 2) if p["puissance_w"] else None
+            pts.append(p)
     if a.sahi:
         for nom, r in json.loads(Path(a.sahi).read_text())["resultats"].items():
             if nom != "normal_640":
                 pts.append({"nom": nom, "map50_95": r["map50_95"], "latence_ms": r["latence_ms_p50"], "p95_ms": r["latence_ms_p95"],
                             "source_latence": "processeur de développement", "puissance_w": None, "energie_j_image": None,
                             "taille_mo": None, "fps_par_w": None})
-    fr = front(pts)
+    fr = front([p for p in pts if p["source_latence"] != "téléphone"])
     fig, ax = plt.subplots(figsize=(8, 5), dpi=150)
     for i, p in enumerate(sorted(pts, key=lambda p: p["latence_ms"])):
         sur = p in fr
-        taille = 60 + 1500 * p["energie_j_image"] if p["energie_j_image"] else 70
-        ax.scatter(p["latence_ms"], p["map50_95"], s=taille, color="#1f9d63" if sur else "#9aa5a8", zorder=3,
-                   edgecolor="#0b3d2c" if sur else "none")
-        lab = p["nom"] + (f"\n{p['energie_j_image']} J/img" if p["energie_j_image"] else "")
+        taille = 60 + 60 * p["energie_j_image"] if p["energie_j_image"] else 70
+        tel_pt = p["source_latence"] == "téléphone"
+        ax.scatter(p["latence_ms"], p["map50_95"], s=taille * (2.2 if tel_pt else 1), color="#d9480f" if tel_pt else ("#1f9d63" if sur else "#9aa5a8"),
+                   zorder=3, marker="*" if tel_pt else "o", edgecolor="#0b3d2c" if sur else "none")
+        lab = p["nom"] + (" · téléphone" if p["source_latence"] == "téléphone" else "") + (f"\n{p['energie_j_image']} J/img · {round(1000 / p['latence_ms'] / p['puissance_w'], 2)} FPS/W" if p["energie_j_image"] else "")
         ax.annotate(lab, (p["latence_ms"], p["map50_95"]), textcoords="offset points", xytext={"sahi_320_seul": (-80, -4), "sahi_320_chev20": (8, 4)}.get(p["nom"], (-95 if p["latence_ms"] > 2000 else 6, 5 - 12 * (i % 3))), fontsize=7.5)
     ax.plot([p["latence_ms"] for p in fr], [p["map50_95"] for p in fr], "--", color="#1f9d63", lw=1.2, zorder=2, label="front de Pareto")
     ax.set_xscale("log")
-    ax.set_xlabel("latence médiane par image (ms, échelle log)" + (" · téléphone" if tel else " · processeur de développement"))
+    ax.set_xlabel("latence médiane par image (ms, échelle log)" + (" · ★ mesuré sur le téléphone, ● processeur de développement" if tel else " · processeur de développement"))
     ax.set_ylabel("mAP50-95 sur le test")
     ax.set_title("PosidoniaGuard · précision – latence – énergie (YOLO11s)")
     ax.grid(alpha=0.3, which="both")
     ax.legend(loc="lower left", fontsize=8)
-    fig.text(0.01, 0.01, "Taille des points ∝ énergie par image quand elle est mesurée (wattmètre USB).", fontsize=7, color="#555")
+    fig.text(0.01, 0.01, "★ : énergie par image = puissance mesurée sur le téléphone × latence p50 (2,40 J ; 2,44 J avec la latence moyenne).", fontsize=7, color="#555")
     out = Path(a.sortie)
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.tight_layout()

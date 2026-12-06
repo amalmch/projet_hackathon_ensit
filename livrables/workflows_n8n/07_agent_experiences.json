@@ -1,0 +1,274 @@
+{
+ "id": "pgAgent07Experie",
+ "name": "PG · Agent Expériences (P6 : baselines, ablation, graines)",
+ "nodes": [
+  {
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "pg-experiences",
+    "options": {}
+   },
+   "id": "b6f1fe49-1aed-5df3-a20c-5e45c42063ba",
+   "name": "Webhook pg-experiences",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    -400,
+    0
+   ],
+   "webhookId": "29630b26-c13d-51ad-a768-5bf3ef8eedde"
+  },
+  {
+   "parameters": {},
+   "id": "7ad84a40-8b8d-59d1-95e2-971e88981e68",
+   "name": "Lancer à la main",
+   "type": "n8n-nodes-base.manualTrigger",
+   "typeVersion": 1,
+   "position": [
+    -400,
+    200
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "// Adresses des services : à modifier ici si besoin (aucun secret).\nconst conf = {\"api\": \"http://127.0.0.1:8100\", \"n8n\": \"http://127.0.0.1:5678\", \"runner\": \"http://127.0.0.1:8200\"};\nconst entree = $input.first().json;\n// Webhook : les données sont dans body ; déclencheur horaire : objet vide.\nreturn [{ json: { ...conf, entree: entree.body ?? {}, declencheur: entree.body ? 'webhook' : 'horaire' } }];"
+   },
+   "id": "5df229d7-aaa7-5ded-aee8-ad7b0b15d11b",
+   "name": "Config",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    -180,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "const C = $('Config').first().json, e = C.entree;\nconst configs = e.configs || ['yolo11n_baseline', 'yolo11s_baseline', 'rtdetr_l_baseline', 'yolo11n_sans_augmentation'];\nconst seeds = e.seeds || [0, 1, 2];               // le cahier demande 3 à 5 graines\nconst campagne = e.campagne || ('p6-' + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, ''));\nconst demo = e.demo ?? (C.declencheur !== 'webhook');   // lancement manuel = démonstration rapide\nconst out = [];\nfor (const config of configs) for (const seed of seeds) out.push({ json: { campagne, config, seed, demo } });\nreturn out;"
+   },
+   "id": "fb3acc10-506b-55eb-baca-68aaf6246679",
+   "name": "Plan d'expériences",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    40,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.runner }}/lancer",
+    "options": {
+     "timeout": 14400000,
+     "batching": {
+      "batch": {
+       "batchSize": 1,
+       "batchInterval": 0
+      }
+     }
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ config: $json.config, seed: $json.seed, demo: $json.demo }) }}"
+   },
+   "id": "4f64bb4f-b85d-5cbd-8722-d43573fbf316",
+   "name": "Entraîner (runner)",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    260,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/experiences",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ campagne: $('Plan d\\'expériences').item.json.campagne, config: $json.config, seed: $json.seed, statut: $json.statut, metriques: $json.metriques || { erreur: $json.erreur } }) }}"
+   },
+   "id": "cf61a3b2-3f2e-5753-b77c-da336803e70e",
+   "name": "Enregistrer le résultat",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    480,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "const C = $('Config').first().json;\nconst get = (p) => this.helpers.httpRequest({ method: 'GET', url: C.api + p, json: true });\n\nconst campagne = $('Plan d\\'expériences').first().json.campagne;\nconst lignes = await get('/experiences/synthese?campagne=' + encodeURIComponent(campagne));\nconst t = lignes.map(l => `${l.config} : mAP50 ${l.map50} ± ${l.map50_ecart_type}, mAP50-95 ${l.map50_95} ± ${l.map50_95_ecart_type} (${l.n_graines} graines)`);\nreturn [{ json: { campagne, lignes, tableau: t.join('\\n'),\n  prompt: 'Voici les résultats (moyenne ± écart-type sur plusieurs graines) de nos expériences de détection posidonie/cymodocée sur mergeddata :\\n' + t.join('\\n') +\n          '\\nCommente en 4 phrases : meilleure configuration, effet de l’ablation, et si les écarts sont significatifs au regard des écarts-types.',\n  secours: 'Résultats de la campagne ' + campagne + ' :\\n' + t.join('\\n') } }];",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "21bfad36-1f53-5cd4-a4ab-46932aee7ca7",
+   "name": "Synthèse (moyenne ± écart-type)",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    700,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/ia/rediger",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ agent: 'Expériences', prompt: $json.prompt, secours: $json.secours }) }}"
+   },
+   "id": "3aab90ba-3978-5527-858a-ace39d8778ab",
+   "name": "Commenter (LLM)",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    920,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/notifier",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ destinataire: 'equipe', agent: 'Expériences', texte: '🧪 Campagne ' + $('Synthèse (moyenne ± écart-type)').first().json.campagne + '\\n' + $('Synthèse (moyenne ± écart-type)').first().json.tableau + '\\n\\n' + $json.texte }) }}"
+   },
+   "id": "794a7f4d-ea89-51ac-9c61-3432bb8465f8",
+   "name": "Envoyer le tableau",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1140,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "content": "## Agent Expériences (P6)\nLance chaque configuration × chaque graine sur le runner (pg_experiences/runner.py, machine d'entraînement), enregistre les métriques, calcule moyenne ± écart-type, fait commenter par le LLM et envoie le tableau.\nPOST /webhook/pg-experiences {\"configs\": [...], \"seeds\": [0,1,2], \"demo\": false}\n« Lancer à la main » = démonstration rapide (métriques simulées).",
+    "height": 260,
+    "width": 420
+   },
+   "id": "85c75171-4718-5bd5-bf4c-b40c4d8c6485",
+   "name": "Note",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    -620,
+    -120
+   ]
+  }
+ ],
+ "connections": {
+  "Webhook pg-experiences": {
+   "main": [
+    [
+     {
+      "node": "Config",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Lancer à la main": {
+   "main": [
+    [
+     {
+      "node": "Config",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Config": {
+   "main": [
+    [
+     {
+      "node": "Plan d'expériences",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Plan d'expériences": {
+   "main": [
+    [
+     {
+      "node": "Entraîner (runner)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Entraîner (runner)": {
+   "main": [
+    [
+     {
+      "node": "Enregistrer le résultat",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Enregistrer le résultat": {
+   "main": [
+    [
+     {
+      "node": "Synthèse (moyenne ± écart-type)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Synthèse (moyenne ± écart-type)": {
+   "main": [
+    [
+     {
+      "node": "Commenter (LLM)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Commenter (LLM)": {
+   "main": [
+    [
+     {
+      "node": "Envoyer le tableau",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "active": false,
+ "settings": {
+  "executionOrder": "v1",
+  "saveManualExecutions": true
+ },
+ "pinData": {},
+ "meta": {
+  "templateCredsSetupCompleted": true
+ },
+ "tags": []
+}

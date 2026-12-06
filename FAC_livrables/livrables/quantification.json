@@ -1,0 +1,93 @@
+{
+ "modele": "/home/claude/yolo/greenai_yolo/modeles/chaima_yolo11s/weights/best.pt",
+ "imgsz": 640,
+ "n_calibration": 200,
+ "remarque": "latences mesurées sur le processeur de cette machine, pas sur le téléphone",
+ "formats": {
+  "pytorch_fp32": {
+   "fichier": "/home/claude/yolo/greenai_yolo/modeles/chaima_yolo11s/weights/best.pt",
+   "taille_mo": 19.18,
+   "map50": 0.6624,
+   "map50_95": 0.4582,
+   "precision": 0.6795,
+   "rappel": 0.6114,
+   "latence_cpu_ici": {
+    "p50_ms": 186.0,
+    "p95_ms": 234.2,
+    "inference_p50_ms": 183.5,
+    "fps": 5.2
+   },
+   "perte_map50_95_pts": 0.0,
+   "perte_map50_pts": 0.0,
+   "compression_x": 1.0
+  },
+  "onnx_fp32": {
+   "fichier": "/home/claude/yolo/greenai_yolo/modeles/chaima_yolo11s/weights/best.onnx",
+   "taille_mo": 37.93,
+   "map50": 0.6569,
+   "map50_95": 0.4594,
+   "precision": 0.6947,
+   "rappel": 0.5735,
+   "latence_cpu_ici": {
+    "p50_ms": 209.6,
+    "p95_ms": 269.4,
+    "inference_p50_ms": 206.6,
+    "fps": 4.8
+   },
+   "perte_map50_95_pts": -0.12,
+   "perte_map50_pts": 0.55,
+   "compression_x": 0.51
+  },
+  "onnx_int8": {
+   "fichier": "/home/claude/yolo/greenai_yolo/sorties/quantif_chaima_yolo11s/best_int8.onnx",
+   "taille_mo": 10.21,
+   "map50": 0.6457,
+   "map50_95": 0.4493,
+   "precision": 0.6696,
+   "rappel": 0.5747,
+   "latence_cpu_ici": {
+    "p50_ms": 95.0,
+    "p95_ms": 108.2,
+    "inference_p50_ms": 92.0,
+    "fps": 10.8
+   },
+   "perte_map50_95_pts": 0.89,
+   "perte_map50_pts": 1.67,
+   "compression_x": 1.88
+  },
+  "tflite_fp32": {
+   "fichier": "/home/claude/yolo/greenai_yolo/sorties/quantif_chaima_yolo11s/best_tflite_fp32.tflite",
+   "taille_mo": 37.95,
+   "map50": 0.6569,
+   "map50_95": 0.4594,
+   "precision": 0.6947,
+   "rappel": 0.5735,
+   "latence_cpu_ici": {
+    "p50_ms": 257.8,
+    "p95_ms": 279.5,
+    "inference_p50_ms": 254.5,
+    "fps": 3.9
+   },
+   "perte_map50_95_pts": -0.12,
+   "perte_map50_pts": 0.55,
+   "compression_x": 0.51
+  },
+  "tflite_int8": {
+   "fichier": "/home/claude/yolo/greenai_yolo/sorties/quantif_chaima_yolo11s/best_tflite_int8.tflite",
+   "taille_mo": 10.18,
+   "map50": 0.651,
+   "map50_95": 0.4538,
+   "precision": 0.694,
+   "rappel": 0.5692,
+   "latence_cpu_ici": {
+    "p50_ms": 64.6,
+    "p95_ms": 82.4,
+    "inference_p50_ms": 61.5,
+    "fps": 14.9
+   },
+   "perte_map50_95_pts": 0.44,
+   "perte_map50_pts": 1.14,
+   "compression_x": 1.88
+  }
+ }
+}

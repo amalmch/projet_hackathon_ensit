@@ -1,0 +1,301 @@
+{
+ "id": "pgAgent06Checkup",
+ "name": "PG · Agent Check-up (30 jours et rapport mensuel)",
+ "nodes": [
+  {
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "pg-checkup",
+    "options": {}
+   },
+   "id": "9f2a2415-5bf1-57fa-8a8b-74c7566b1bf6",
+   "name": "Webhook pg-checkup",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    -400,
+    0
+   ],
+   "webhookId": "9deed56b-7e05-5fb9-be69-c7a8965f6e9f"
+  },
+  {
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "cronExpression",
+       "expression": "0 7 * * *"
+      }
+     ]
+    }
+   },
+   "id": "1158c747-ad22-5626-9b02-3c5caaab3d75",
+   "name": "Chaque jour 7 h",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    -400,
+    200
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "// Adresses des services : à modifier ici si besoin (aucun secret).\nconst conf = {\"api\": \"http://127.0.0.1:8100\", \"n8n\": \"http://127.0.0.1:5678\"};\nconst entree = $input.first().json;\n// Webhook : les données sont dans body ; déclencheur horaire : objet vide.\nreturn [{ json: { ...conf, entree: entree.body ?? {}, declencheur: entree.body ? 'webhook' : 'horaire' } }];"
+   },
+   "id": "254d0e1e-3426-55d0-89fe-4f2d726a8b51",
+   "name": "Config",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    -180,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "const C = $('Config').first().json;\nconst get = (p) => this.helpers.httpRequest({ method: 'GET', url: C.api + p, json: true });\n\nconst [zones, dus] = await Promise.all([get('/zones'), get('/checkups/a-faire')]);\nconst vis = zones.filter(z => z.dernier_passage);\nconst lignes = vis.map(z => `- ${z.nom} : couverture ${(z.dernier_passage.couverture*100).toFixed(0)} %, nécrose ${(z.dernier_passage.necrose*100).toFixed(0)} %, ` +\n  `évolution ${z.dernier_passage.evolution_pct ?? '—'} % (${z.dernier_passage.tendance ?? 'premier passage'})`);\nconst pire = vis.filter(z => z.dernier_passage.tendance === 'dégradation').map(z => z.nom);\nconst mieux = vis.filter(z => z.dernier_passage.tendance === 'amélioration').map(z => z.nom);\nconst rapport = C.entree.rapport === true || new Date().getDate() === 1;   // rapport le 1er du mois ou sur demande\nreturn [{ json: { dus: dus.map(z => z.id), noms_dus: dus.map(z => z.nom), rapport,\n  prompt: `Rédige le rapport mensuel de santé des herbiers (6 phrases maximum) pour l'équipe et les partenaires.\\nZones suivies :\\n${lignes.join('\\n') || '- aucune'}\\n` +\n          `Zones en dégradation : ${pire.join(', ') || 'aucune'}. En amélioration : ${mieux.join(', ') || 'aucune'}. Check-ups à faire : ${dus.length}.`,\n  secours: `Rapport mensuel : ${vis.length} zone(s) suivie(s). Dégradation : ${pire.join(', ') || 'aucune'}. Amélioration : ${mieux.join(', ') || 'aucune'}. Check-ups à faire : ${dus.length}.` } }];"
+   },
+   "id": "c3908bca-2082-5175-aed3-55e456012fbf",
+   "name": "Faire le bilan",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    40,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose"
+     },
+     "conditions": [
+      {
+       "id": "99d9d4cd-15a8-43d1-9d3f-de51f3c23f5d",
+       "leftValue": "={{ $json.dus.length }}",
+       "operator": {
+        "type": "number",
+        "operation": "gt"
+       },
+       "rightValue": 0
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "d5e4173b-c2e0-5a07-a360-5be432b72117",
+   "name": "Check-ups à faire ?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    260,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.n8n }}/webhook/pg-mission",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ type: 'checkup' }) }}"
+   },
+   "id": "c0282aec-732b-5e54-9080-50f42cf0465f",
+   "name": "Demander une mission check-up",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    480,
+    -60
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose"
+     },
+     "conditions": [
+      {
+       "id": "a16271c5-7238-406f-b007-a47a2617ef59",
+       "leftValue": "={{ $json.rapport }}",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "a3c2c70c-bd2a-504c-a403-9d713a14d2da",
+   "name": "Jour du rapport ?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    260,
+    220
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/ia/rediger",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ agent: 'Check-up', prompt: $json.prompt, secours: $json.secours }) }}"
+   },
+   "id": "c8fd24f4-de30-528d-aae9-71240b4909a1",
+   "name": "Rédiger le rapport (LLM)",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    480,
+    220
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/notifier",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ destinataire: 'equipe', agent: 'Check-up', texte: '📊 Rapport mensuel\\n' + $json.texte }) }}"
+   },
+   "id": "7c81a242-c2a5-5a40-a9ab-a89565e4ff5f",
+   "name": "Envoyer le rapport",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    700,
+    220
+   ]
+  },
+  {
+   "parameters": {
+    "content": "## Agent Check-up\nChaque jour : zones sans passage depuis 30 jours → demande une tournée à l'agent Mission. Le drone compare ensuite avec la photo précédente (évolution en %).\nLe 1er du mois (ou POST /webhook/pg-checkup {\"rapport\": true}) : rapport mensuel rédigé par le LLM.",
+    "height": 260,
+    "width": 420
+   },
+   "id": "36adb140-56df-53bf-9541-ff808455949c",
+   "name": "Note",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    -620,
+    -120
+   ]
+  }
+ ],
+ "connections": {
+  "Webhook pg-checkup": {
+   "main": [
+    [
+     {
+      "node": "Config",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Chaque jour 7 h": {
+   "main": [
+    [
+     {
+      "node": "Config",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Config": {
+   "main": [
+    [
+     {
+      "node": "Faire le bilan",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Faire le bilan": {
+   "main": [
+    [
+     {
+      "node": "Check-ups à faire ?",
+      "type": "main",
+      "index": 0
+     },
+     {
+      "node": "Jour du rapport ?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Check-ups à faire ?": {
+   "main": [
+    [
+     {
+      "node": "Demander une mission check-up",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Jour du rapport ?": {
+   "main": [
+    [
+     {
+      "node": "Rédiger le rapport (LLM)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Rédiger le rapport (LLM)": {
+   "main": [
+    [
+     {
+      "node": "Envoyer le rapport",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "active": false,
+ "settings": {
+  "executionOrder": "v1",
+  "saveManualExecutions": true
+ },
+ "pinData": {},
+ "meta": {
+  "templateCredsSetupCompleted": true
+ },
+ "tags": []
+}

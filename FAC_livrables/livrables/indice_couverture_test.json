@@ -1,0 +1,19 @@
+{
+ "n_images": 413,
+ "seuil_conf": 0.25,
+ "erreur_absolue_moyenne_points": {
+  "cymodocee": 1.42,
+  "posidonie": 4.13,
+  "fond_nu": 5.54
+ },
+ "couverture_moyenne_pred_%": {
+  "cymodocee": 15.8,
+  "posidonie": 63.8,
+  "fond_nu": 20.4
+ },
+ "couverture_moyenne_verite_%": {
+  "cymodocee": 14.9,
+  "posidonie": 62.9,
+  "fond_nu": 22.2
+ }
+}

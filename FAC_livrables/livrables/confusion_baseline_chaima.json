@@ -1,0 +1,11 @@
+{
+ "modele": "/home/claude/yolo/chaima_best.pt",
+ "n_apparies": 1012,
+ "taux_confusion": 0.0,
+ "cymodocee_vue_comme_posidonie": 0.0,
+ "posidonie_vue_comme_cymodocee": 0.0,
+ "cymodocee_manquee_fond": 0.0795,
+ "posidonie_manquee_fond": 0.0174,
+ "map50_95_test": 0.4584,
+ "map50_test": 0.6518
+}

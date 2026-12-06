@@ -1,0 +1,260 @@
+{
+ "id": "pgAgent04Polluti",
+ "name": "PG · Agent Pollution (phosphogypse : satellite, bouée)",
+ "nodes": [
+  {
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "pg-pollution",
+    "options": {}
+   },
+   "id": "34b74ad6-3763-5645-91a6-0044749ee42f",
+   "name": "Webhook pg-pollution",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    -400,
+    0
+   ],
+   "webhookId": "7c9de5e7-afaa-5dd5-9b8a-95139f777bd2"
+  },
+  {
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "hours",
+       "hoursInterval": 6
+      }
+     ]
+    }
+   },
+   "id": "df9de789-0875-553d-835e-a062cf36704f",
+   "name": "Toutes les 6 heures",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    -400,
+    200
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "// Adresses des services : à modifier ici si besoin (aucun secret).\nconst conf = {\"api\": \"http://127.0.0.1:8100\", \"n8n\": \"http://127.0.0.1:5678\", \"emissaire_lat\": 33.93, \"emissaire_lon\": 10.112};\nconst entree = $input.first().json;\n// Webhook : les données sont dans body ; déclencheur horaire : objet vide.\nreturn [{ json: { ...conf, entree: entree.body ?? {}, declencheur: entree.body ? 'webhook' : 'horaire' } }];"
+   },
+   "id": "c6eec3aa-38a9-53d3-a3d0-caa06c68423c",
+   "name": "Config",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    -180,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "const C = $('Config').first().json;\nconst get = (p) => this.helpers.httpRequest({ method: 'GET', url: C.api + p, json: true });\n\nconst e = C.entree;\nif (e.source === 'bouee') {\n  const r = await this.helpers.httpRequest({ method: 'POST', url: C.api + '/bouee', body: e, json: true });\n  return [{ json: { source: 'bouée ESP32', lat: e.lat, lon: e.lon, suspicion: r.suspicion,\n    detail: `pH ${e.ph ?? '—'}, turbidité ${e.turbidite_ntu ?? '—'} NTU` } }];\n}\nconst lat = e.lat ?? C.emissaire_lat, lon = e.lon ?? C.emissaire_lon;\nconst s = await get(`/satellite/turbidite?lat=${lat}&lon=${lon}`);\nif (!s.disponible) return [{ json: { source: 'Sentinel-2', lat, lon, suspicion: false, detail: 'image indisponible : ' + s.erreur } }];\nreturn [{ json: { source: s.mode === 'demo' ? 'Sentinel-2 (démo)' : 'Sentinel-2', lat, lon, suspicion: s.suspicion,\n  detail: `eau ${s.rapport} fois plus trouble que la référence au large (seuil ${s.seuil})` } }];"
+   },
+   "id": "01cea60f-4191-5d71-a20a-0d8ea5c0cd9b",
+   "name": "Mesurer",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    40,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose"
+     },
+     "conditions": [
+      {
+       "id": "0b8e9cb0-f657-4f93-ba6d-f2f889effcf5",
+       "leftValue": "={{ $json.suspicion }}",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "acc7f269-0cf1-5612-bd4f-e258df992eb8",
+   "name": "Suspicion de rejet ?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    260,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.n8n }}/webhook/pg-mission",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ type: 'confirmation', lat: $json.lat, lon: $json.lon, nom: 'Suspicion de rejet (' + $json.source + ')', raison: $json.detail }) }}"
+   },
+   "id": "01ab0a3b-0f19-500b-b3dd-ee711254a3d4",
+   "name": "Envoyer le drone confirmer",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    480,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/notifier",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ destinataire: 'equipe', agent: 'Pollution', texte: 'Suspicion de rejet de phosphogypse (' + $('Mesurer').first().json.source + ') : ' + $('Mesurer').first().json.detail + '. Le drone part confirmer. L’usine ne sera alertée qu’après confirmation (preuve image).' }) }}"
+   },
+   "id": "6804d80b-c183-5c23-85d3-ecfa00c147d0",
+   "name": "Prévenir l'équipe",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    700,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/agents/journal",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ agent: 'Pollution', message: 'RAS · ' + $json.source + ' : ' + $json.detail }) }}"
+   },
+   "id": "9817e508-a3c1-5301-b1a2-b6db04ac0dc8",
+   "name": "Journal : RAS",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    480,
+    220
+   ]
+  },
+  {
+   "parameters": {
+    "content": "## Agent Pollution\nNiveau 1 : Sentinel-2 (Copernicus) toutes les 6 h. Niveau 3 : bouée ESP32 (POST /webhook/pg-pollution {source:'bouee', lat, lon, ph, turbidite_ntu}).\nUne suspicion ne déclenche PAS l'alerte à l'usine : elle envoie le drone (niveau 2) confirmer. La confirmation (panache sur l'image) crée l'alerte « rejet détecté ».",
+    "height": 260,
+    "width": 420
+   },
+   "id": "836c2850-7017-587c-a0dc-dd2f7418d863",
+   "name": "Note",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    -620,
+    -120
+   ]
+  }
+ ],
+ "connections": {
+  "Webhook pg-pollution": {
+   "main": [
+    [
+     {
+      "node": "Config",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Toutes les 6 heures": {
+   "main": [
+    [
+     {
+      "node": "Config",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Config": {
+   "main": [
+    [
+     {
+      "node": "Mesurer",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Mesurer": {
+   "main": [
+    [
+     {
+      "node": "Suspicion de rejet ?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Suspicion de rejet ?": {
+   "main": [
+    [
+     {
+      "node": "Envoyer le drone confirmer",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Journal : RAS",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Envoyer le drone confirmer": {
+   "main": [
+    [
+     {
+      "node": "Prévenir l'équipe",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "active": false,
+ "settings": {
+  "executionOrder": "v1",
+  "saveManualExecutions": true
+ },
+ "pinData": {},
+ "meta": {
+  "templateCredsSetupCompleted": true
+ },
+ "tags": []
+}
