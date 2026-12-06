@@ -40,15 +40,39 @@ def get_runner(model_path: str | None) -> YoloRunner | None:
 
 def detect(rgb: np.ndarray, detections_json=None, model_path: str | None = None) -> list[Detection]:
     if detections_json is not None:
-        return from_json(detections_json, rgb.shape[1], rgb.shape[0])
-    runner = get_runner(model_path)
-    if runner is None:
-        raise RuntimeError("Aucune détection fournie et aucun modèle configuré (PG_MODEL=chemin/vers/best.pt).")
-    dets = runner(rgb)
-    global _runner_etat
-    if os.getenv("PG_MODEL_ETAT"):               # YOLO 2 : sain / infecté
+        dets = from_json(detections_json, rgb.shape[1], rgb.shape[0])
+    else:
+        runner = get_runner(model_path)
+        if runner is None:
+            raise RuntimeError("Aucune détection fournie et aucun modèle configuré (PG_MODEL=chemin/vers/best.pt).")
+        dets = runner(rgb)
+    # YOLO 2 : sain / infecté, seulement pour les herbes dont l'état n'est pas déjà donné (ex. par le téléphone)
+    if os.getenv("PG_MODEL_ETAT") and any(d.etat is None for d in dets):
+        sans = [d for d in dets if d.etat is None]
+        etats_yolo2(rgb, sans)
+    return dets
+
+
+_yolo2 = None
+
+
+def etats_yolo2(rgb: np.ndarray, dets: list[Detection]) -> list[Detection]:
+    """YOLO 2. Classifieur (yolo11n-cls / yolo26n-cls) : classe chaque découpe du YOLO 1 en sain / infecté.
+    Détecteur (ancien format) : associe l'état de la boîte qui recouvre le mieux."""
+    global _yolo2, _runner_etat
+    from ultralytics import YOLO
+    _yolo2 = _yolo2 or YOLO(os.getenv("PG_MODEL_ETAT"))
+    if getattr(_yolo2, "task", "") != "classify":
         _runner_etat = _runner_etat or YoloRunner(os.getenv("PG_MODEL_ETAT"))
-        dets = merge_states(dets, _runner_etat(rgb))
+        return merge_states(dets, _runner_etat(rgb))
+    h, w = rgb.shape[:2]
+    for d in dets:
+        x1, y1, x2, y2 = (int(round(v)) for v in d.box)
+        x1, y1, x2, y2 = max(0, x1), max(0, y1), min(w, x2), min(h, y2)
+        if x2 - x1 < 8 or y2 - y1 < 8:
+            continue
+        r = _yolo2.predict(rgb[y1:y2, x1:x2][..., ::-1], imgsz=128, verbose=False)[0]
+        d.etat = "infecte" if "infect" in r.names[int(r.probs.top1)] else "sain"
     return dets
 
 
