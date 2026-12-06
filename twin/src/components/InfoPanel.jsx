@@ -1,6 +1,6 @@
 import React, { memo, useEffect, useState } from "react";
 import { ArrowLeft, Copy, Crosshair, Navigation, Send, Upload } from "lucide-react";
-import { NIVEAUX, dms, fmt, niveauZone, pg, typeAlerte } from "../api/pg.js";
+import { NIVEAUX, dms, espece, fmt, niveauZone, pg, typeAlerte } from "../api/pg.js";
 import SidebarPanel from "./SidebarPanel.jsx";
 
 const Pill = ({ n, suffixe }) => (
@@ -82,7 +82,7 @@ function ZoneCard({ zone, onBack, onSendDrone, onFocus, onUpload, enCours }) {
           <h4>Santé (YOLO état + Transformer)</h4>
           <dl className="kv">
             <dt>Niveau</dt><dd><Pill n={n} /></dd>
-            <dt>Tissu abîmé</dt><dd>{fmt(d.necrose * 100, 1)} %</dd>
+            <dt title="Part de pixels brunis (indice couleur, indicatif). Le niveau vient du YOLO état + Transformer.">Brunissement (couleur)</dt><dd>{fmt(d.necrose * 100, 1)} %</dd>
             {pire.length > 0 && (<><dt>Herbes infectées</dt><dd>{pire.join(" ; ")}</dd></>)}
             <dt>Évolution (30 j)</dt><dd><Evol v={d.evolution_pct} /> {d.tendance ? `(${d.tendance})` : "(premier passage)"}</dd>
             <dt>Température</dt><dd>{d.sst != null ? `${fmt(d.sst, 1)} °C` : "—"}</dd>
@@ -166,6 +166,177 @@ function Question() {
   );
 }
 
+const jour = (t) => (t ? new Date(t).toLocaleDateString("fr-FR", { day: "2-digit", month: "short", year: "numeric" }) : "—");
+
+/* Mémoire : chaque zone présentée comme la fiche qui s'ouvre quand on clique un point de la carte GPS */
+function Memoire({ zones, onSelect, onVoirCarte }) {
+  if (!zones.length) return <p className="empty">La mémoire est vide. Accueil → « Préparer la démo ».</p>;
+  return (
+    <div className="memo">
+      {zones.map((z) => {
+        const n = niveauZone(z), d = z.dernier_passage;
+        const img = pg.image(d?.image_annotee);
+        return (
+          <article key={z.id} className="memo-carte" style={{ borderLeftColor: NIVEAUX[n].color }}>
+            {img ? <img src={img} alt="" /> : <div className="memo-vide">jamais visitée</div>}
+            <div>
+              <h5>{z.nom}</h5>
+              <p className="memo-coord">{z.lat.toFixed(6)}° N, {z.lon.toFixed(6)}° E</p>
+              <p><b>Statut :</b> {NIVEAUX[n].label}</p>
+              {d && d.couverture >= 0.03 && <p><b>Espèce :</b> {espece(d)} · couverture {fmt(d.couverture * 100)} %</p>}
+              {d?.infection_details?.filter(Boolean).length > 0 && <p><b>Transformer :</b> {d.infection_details.filter(Boolean).join(" ; ")}</p>}
+              <p><b>Dernier passage :</b> {d ? `${jour(d.t)} · ${d.n_passages} passage(s)` : "aucun"}{d?.evolution_pct != null && d.n_passages > 1 ? ` · évolution ${d.evolution_pct > 0 ? "+" : ""}${d.evolution_pct} %` : ""}</p>
+              {z.origine === "historique" && <p className="memo-note">{z.note || "Ancienne zone d'herbier"}</p>}
+              <div className="row">
+                <button className="btn btn-primary sm" onClick={() => onVoirCarte(z)}>Voir sur la carte</button>
+                <button className="btn sm" onClick={() => onSelect(z.id)}>Fiche complète</button>
+              </div>
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+/* Images satellite : vraies images Sentinel-2 si l'API a des identifiants Copernicus, sinon image de fond Esri + panache simulé */
+function Satellite({ plume, setPlume, onMessage }) {
+  const [info, setInfo] = useState(null);
+  const [mesure, setMesure] = useState(null);
+  const [att, setAtt] = useState(false);
+  const centre = { lat: 33.925, lon: 10.15 };
+  const verifier = async () => {
+    setAtt(true);
+    try {
+      const [i, m] = await Promise.all([pg.satelliteInfo(), pg.satellite()]);
+      setInfo(i);
+      setMesure(m);
+      if (m?.suspicion) setPlume({ lat: 33.925, lon: 10.172, r: 900 });
+      onMessage(m?.suspicion ? `Sentinel-2 (${m.mode}) : eau ${m.rapport} fois plus trouble que le large → suspicion de rejet. L'agent Pollution peut envoyer le drone confirmer.` : "Sentinel-2 : rien d'anormal.");
+    } catch (e) {
+      setInfo({ mode: "erreur", explication: `API d'analyse injoignable : ${e.message}` });
+    }
+    setAtt(false);
+  };
+  const d = 0.045, bbox = `${centre.lon - d * 1.2},${centre.lat - d},${centre.lon + d * 1.2},${centre.lat + d}`;
+  const esri = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export?bbox=${bbox}&bboxSR=4326&imageSR=4326&size=640,540&format=jpg&f=image`;
+  return (
+    <div className="sat">
+      <button className="btn btn-primary sm" disabled={att} onClick={verifier}>{att ? "Lecture du satellite…" : "Vérifier le satellite maintenant"}</button>
+      {info && (
+        <>
+          <p className="note">{info.explication}</p>
+          {info.mode === "sentinel-2" ? (
+            <div className="sat-grille">
+              <figure><img src={pg.satelliteImage("rgb", centre.lat, centre.lon, 10)} alt="Sentinel-2 couleurs vraies" /><figcaption>Sentinel-2 · couleurs vraies (image la moins nuageuse des 20 derniers jours)</figcaption></figure>
+              <figure><img src={pg.satelliteImage("turbidite", centre.lat, centre.lon, 10)} alt="Sentinel-2 turbidité" /><figcaption>Turbidité (bande rouge B04) : bleu = eau claire, jaune / blanc = eau chargée</figcaption></figure>
+            </div>
+          ) : info.mode === "demo" ? (
+            <figure className="sat-demo">
+              <div className="sat-cadre">
+                <img src={esri} alt="Image satellite du golfe de Gabès (Esri World Imagery)" />
+                {mesure?.suspicion && <span className="sat-panache" style={{ left: `${((10.172 - (centre.lon - d * 1.2)) / (d * 2.4)) * 100}%`, top: `${((centre.lat + d - 33.925) / (2 * d)) * 100}%` }} />}
+              </div>
+              <figcaption>Fond : Esri World Imagery (image non datée). {mesure?.suspicion ? "Tache blanche = panache SIMULÉ (mode démo)." : ""} Pour de vraies images récentes : identifiants Copernicus dans pg-analyse\.env.</figcaption>
+            </figure>
+          ) : null}
+          {mesure && <p className="note">Mesure : {mesure.disponible ? `rapport de turbidité ${mesure.rapport} (seuil ${mesure.seuil}) → ${mesure.suspicion ? "suspicion de rejet" : "RAS"} · ${mesure.source || mesure.mode}` : `indisponible (${mesure.erreur})`}</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
+function telecharger(nom, contenu, type = "application/json") {
+  const url = URL.createObjectURL(new Blob([contenu], { type: `${type};charset=utf-8` }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = nom;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+function rapportHtml(st) {
+  const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const lignesZ = st.zones.map((z) => {
+    const d = z.dernier_passage, n = niveauZone(z);
+    return `<tr><td>${esc(z.nom)}</td><td>${z.lat.toFixed(5)}, ${z.lon.toFixed(5)}</td><td>${esc(NIVEAUX[n].label)}</td><td>${esc(espece(d))}</td><td>${d ? Math.round(d.couverture * 100) + " %" : "—"}</td><td>${esc((d?.infection_details || []).filter(Boolean).join(" ; "))}</td><td>${d?.evolution_pct ?? "—"}</td><td>${d ? jour(d.t) : "—"}</td></tr>`;
+  }).join("");
+  const lignesA = st.alertes.map((a) => `<tr><td>${jour(a.t)}</td><td>${esc(typeAlerte(a.type))}</td><td>${esc(a.message)}</td><td>${esc(a.statut)}</td></tr>`).join("");
+  const lignesJ = st.journal.slice(0, 40).map((j) => `<tr><td>${new Date(j.t).toLocaleString("fr-FR")}</td><td>${esc(j.agent)}</td><td>${esc(j.message)}</td></tr>`).join("");
+  return `<!DOCTYPE html><html lang="fr"><meta charset="utf-8"><title>PosidoniaGuard · rapport</title><style>body{font:14px/1.5 system-ui,sans-serif;margin:32px;color:#12303a}h1{margin:0}table{border-collapse:collapse;width:100%;margin:8px 0 22px}td,th{border:1px solid #c9d9d2;padding:5px 8px;text-align:left;vertical-align:top}th{background:#e6f0ec}</style>
+<h1>PosidoniaGuard · rapport de surveillance</h1><p>Golfe de Gabès · généré le ${new Date().toLocaleString("fr-FR")}</p>
+<h2>Herbiers (${st.zones.length})</h2><table><tr><th>Zone</th><th>Position</th><th>Statut</th><th>Espèce</th><th>Couverture</th><th>Transformer</th><th>Évolution (%)</th><th>Dernier passage</th></tr>${lignesZ}</table>
+<h2>Alertes (${st.alertes.length})</h2><table><tr><th>Date</th><th>Type</th><th>Message</th><th>Statut</th></tr>${lignesA}</table>
+<h2>Décisions des agents</h2><table><tr><th>Heure</th><th>Agent</th><th>Message</th></tr>${lignesJ}</table>
+<script>setTimeout(()=>print(),400)</script></html>`;
+}
+
+function Rapports({ st, apiOk, apiErreur, n8nOk, onMessage }) {
+  const [mensuel, setMensuel] = useState(null);
+  const [att, setAtt] = useState(false);
+  const csv = () => {
+    const l = [["zone", "lat", "lon", "statut", "espece", "couverture_pct", "transformer", "evolution_pct", "dernier_passage"]];
+    for (const z of st.zones) {
+      const d = z.dernier_passage;
+      l.push([z.nom, z.lat, z.lon, NIVEAUX[niveauZone(z)].label, espece(d), d ? Math.round(d.couverture * 100) : "", (d?.infection_details || []).filter(Boolean).join(" ; "), d?.evolution_pct ?? "", d?.t ?? ""]);
+    }
+    telecharger("posidoniaguard_zones.csv", l.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\n"), "text/csv");
+  };
+  const imprimer = () => {
+    const w = window.open("", "_blank");
+    if (!w) return onMessage("Le navigateur a bloqué la fenêtre : autorisez les fenêtres pop-up pour localhost.");
+    w.document.write(rapportHtml(st));
+    w.document.close();
+  };
+  const demanderMensuel = async () => {
+    setAtt(true);
+    const avant = st.journal[0]?.id || 0;
+    let ok = true;
+    await fetch("/n8n/pg-checkup", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"rapport":true}' }).then((r) => { if (!r.ok) ok = false; }).catch(() => (ok = false));
+    let texte = null;
+    if (ok) {
+      for (let i = 0; i < 25 && !texte; i++) {
+        await new Promise((r) => setTimeout(r, 800));
+        const j = await pg.journal(10).catch(() => []);
+        texte = j.find((x) => x.id > avant && x.agent === "Check-up" && /Rapport mensuel/.test(x.message))?.message;
+      }
+    }
+    setMensuel(texte || (ok ? "L'agent n'a pas répondu à temps." : "Agent Check-up injoignable : n8n est-il lancé ? (fenêtre « n8n 5678 »)"));
+    setAtt(false);
+  };
+  return (
+    <>
+      <h3>Rapports</h3>
+      <p className="muted-line">Exports pour les autorités, l'INSTM et le rapport du hackathon</p>
+      {apiOk === false && (
+        <div className="diag">
+          <b>API d'analyse injoignable</b>
+          <p>{apiErreur}</p>
+          <p>Regardez la fenêtre PowerShell « API analyse 8100 ». Pour un diagnostic : dans le dossier <code>pg-analyse</code>, lancez <code>python -m pg_analyse.diagnostic</code>.</p>
+        </div>
+      )}
+      {n8nOk === false && <div className="diag"><b>n8n arrêté</b><p>Les agents ne répondent pas. Fenêtre « n8n 5678 », ou dans un PowerShell : <code>npx n8n start</code>.</p></div>}
+      <div className="row">
+        <button className="btn sm" disabled={!st.zones.length} onClick={() => telecharger("posidoniaguard_zones.json", JSON.stringify(st.zones, null, 1))}>Zones (JSON)</button>
+        <button className="btn sm" disabled={!st.zones.length} onClick={csv}>Zones (CSV / Excel)</button>
+        <button className="btn sm" disabled={!st.alertes.length} onClick={() => telecharger("posidoniaguard_alertes.json", JSON.stringify(st.alertes, null, 1))}>Alertes (JSON)</button>
+        <button className="btn btn-primary sm" disabled={!st.zones.length} onClick={imprimer}>Rapport imprimable (PDF)</button>
+        <button className="btn sm" disabled={att} onClick={demanderMensuel}>{att ? "L'agent rédige…" : "Rapport mensuel (agent Check-up)"}</button>
+      </div>
+      {mensuel && <p className="reponse">{mensuel}</p>}
+      <h4>Expériences (P6)</h4>
+      {(st.experiences || []).length ? (
+        <table className="mini"><thead><tr><th>Configuration</th><th>mAP50-95</th><th>Graines</th></tr></thead>
+          <tbody>{st.experiences.map((l) => <tr key={l.config}><td>{l.config}</td><td>{l.map50_95} ± {l.map50_95_ecart_type}</td><td>{l.n_graines}</td></tr>)}</tbody></table>
+      ) : <p className="empty">Pas encore de campagne : agent Expériences (webhook pg-experiences).</p>}
+      <p className="note">Chaque détection est horodatée et géolocalisée : utilisable comme preuve.</p>
+    </>
+  );
+}
+
 function InfoPanel(props) {
   const { view, st, selZone, onSelectZone, telemetry, amal } = props;
   const zones = st.zones || [];
@@ -214,7 +385,7 @@ function InfoPanel(props) {
         </div>
       </>
     ),
-    herb: () => (<><h3>Herbiers</h3><p className="muted-line">Mémoire des zones (agent Mémoire)</p><ListeZones zones={zones} onSelect={onSelectZone} /></>),
+    herb: () => (<><h3>Mémoire des herbiers</h3><p className="muted-line">{zones.length} zone(s) mémorisée(s) par l'agent Mémoire</p><Memoire zones={zones} onSelect={onSelectZone} onVoirCarte={props.onVoirCarte} /></>),
     det: () => (
       <>
         <h3>Détections</h3>
@@ -242,7 +413,8 @@ function InfoPanel(props) {
           <div className="item"><div className="r"><strong>2 · Drone (téléphone)</strong><small>{ouvertes.some((a) => a.type === "rejet_detecte") ? "rejet confirmé" : "RAS"}</small></div><small>Eau blanchâtre et lisse près de l'émissaire, prélèvement</small></div>
           <div className="item"><div className="r"><strong>3 · Bouée ESP32</strong><small>optionnelle</small></div><small>pH, turbidité, température → webhook pg-pollution</small></div>
         </div>
-        <div className="row"><button className="btn sm" onClick={props.onVerifierSatellite}>Vérifier le satellite maintenant</button></div>
+        <h4>Satellite</h4>
+        <Satellite plume={props.plume} setPlume={props.setPlume} onMessage={props.onMessage} />
       </>
     ),
     alert: () => (
@@ -278,24 +450,33 @@ function InfoPanel(props) {
         <SidebarPanel {...amal.sidebar} tab="missions" onTabChange={() => {}} />
       </>
     ),
-    check: () => (
-      <>
-        <h3>Check-ups</h3>
-        <p className="muted-line">Un passage tous les 30 jours sur chaque zone (agent Check-up, chaque jour à 7 h)</p>
-        <div className="list">
-          {zones.map((z) => {
-            const d = z.dernier_passage;
-            const age = d ? Math.floor((Date.now() - new Date(d.t)) / 864e5) : null;
-            return (
-              <button key={z.id} className="item" onClick={() => onSelectZone(z.id)}>
-                <div className="r"><strong>{z.nom}</strong><small>{age == null ? "jamais visitée" : age >= 30 ? "à revisiter" : `dans ${30 - age} j`}</small></div>
-                <small>Dernière évolution : {d?.evolution_pct == null ? "—" : `${d.evolution_pct > 0 ? "+" : ""}${d.evolution_pct} %`}</small>
-              </button>
-            );
-          })}
-        </div>
-      </>
-    ),
+    check: () => {
+      const cks = (st.missions || []).filter((m) => m.type === "checkup" || m.points.some((p) => p.action === "checkup"));
+      const dernier = cks.find((m) => m.statut === "terminee") || cks[0];
+      return (
+        <>
+          <h3>Check-ups</h3>
+          <p className="muted-line">Un passage tous les 30 jours ; l'agent Check-up vérifie chaque jour à 7 h</p>
+          <div className="coord">
+            <b>{dernier ? `Dernier check-up : ${heure(dernier.maj)}` : "Aucun check-up pour l'instant"}</b>
+            <span>{dernier ? `Mission #${dernier.id} (${dernier.statut}) · ${dernier.points.map((p) => p.nom).join(", ")}` : "Lancez le scénario 4 après l'analyse de santé."}</span>
+          </div>
+          <div className="list">
+            {zones.map((z) => {
+              const d = z.dernier_passage;
+              const age = d ? Math.floor((Date.now() - new Date(d.t)) / 864e5) : null;
+              const proch = d ? new Date(new Date(d.t).getTime() + 30 * 864e5) : null;
+              return (
+                <button key={z.id} className="item" onClick={() => onSelectZone(z.id)}>
+                  <div className="r"><strong>{z.nom}</strong><small>{age == null ? "jamais visitée" : age >= 30 ? "à revisiter" : `prochain le ${jour(proch)}`}</small></div>
+                  <small>Dernier passage : {d ? `${jour(d.t)} (il y a ${age} j)` : "—"} · évolution {d?.evolution_pct == null || d.n_passages < 2 ? "—" : `${d.evolution_pct > 0 ? "+" : ""}${d.evolution_pct} %`}</small>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      );
+    },
     agents: () => (
       <>
         <h3>Agents IA (n8n)</h3>
@@ -313,23 +494,7 @@ function InfoPanel(props) {
         <p className="note">Seuil de stress de la posidonie retenu : 28 °C (à valider avec des biologistes). Au-dessus, l'agent Analyse crée une alerte « stress thermique ».</p>
       </>
     ),
-    doc: () => (
-      <>
-        <h3>Rapports</h3>
-        <p className="muted-line">Exports pour les autorités, l'INSTM et le rapport du hackathon</p>
-        <div className="row">
-          <button className="btn sm" onClick={() => props.onCopier("zones")}>Copier les zones (JSON)</button>
-          <button className="btn sm" onClick={() => props.onCopier("alertes")}>Copier les alertes (JSON)</button>
-          <button className="btn sm" onClick={() => fetch("/n8n/pg-checkup", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"rapport":true}' })}>Rapport mensuel (agent)</button>
-        </div>
-        <h4>Expériences (P6)</h4>
-        {(st.experiences || []).length ? (
-          <table className="mini"><thead><tr><th>Configuration</th><th>mAP50-95</th><th>Graines</th></tr></thead>
-            <tbody>{st.experiences.map((l) => <tr key={l.config}><td>{l.config}</td><td>{l.map50_95} ± {l.map50_95_ecart_type}</td><td>{l.n_graines}</td></tr>)}</tbody></table>
-        ) : <p className="empty">Pas encore de campagne : agent Expériences (webhook pg-experiences).</p>}
-        <p className="note">Chaque détection est horodatée et géolocalisée : utilisable comme preuve.</p>
-      </>
-    ),
+    doc: () => <Rapports st={st} apiOk={props.apiOk} apiErreur={props.apiErreur} n8nOk={props.n8nOk} onMessage={props.onMessage} />,
   };
   return <div className="panel">{(V[view] || V.vue)()}</div>;
 }

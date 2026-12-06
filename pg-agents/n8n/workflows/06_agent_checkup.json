@@ -1,4 +1,5 @@
 {
+ "id": "pgAgent06Checkup",
  "name": "PG · Agent Check-up (30 jours et rapport mensuel)",
  "nodes": [
   {
@@ -73,7 +74,7 @@
      },
      "conditions": [
       {
-       "id": "ca47b0d4-9dd9-4d00-83f6-71ad442a9b5b",
+       "id": "f8566635-9f27-44e7-ad66-caf110ddea84",
        "leftValue": "={{ $json.dus.length }}",
        "operator": {
         "type": "number",
@@ -125,7 +126,7 @@
      },
      "conditions": [
       {
-       "id": "26c7c7d8-f1b6-4f93-b3df-ff0350542837",
+       "id": "3eb407ed-582b-4fef-bc8f-1b4f6664847e",
        "leftValue": "={{ $json.rapport }}",
        "operator": {
         "type": "boolean",

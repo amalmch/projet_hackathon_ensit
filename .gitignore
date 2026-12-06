@@ -29,3 +29,5 @@ yolo/sorties/
 app_drone/build/
 app_drone/.dart_tool/
 app_drone/android/.gradle/
+
+logs/

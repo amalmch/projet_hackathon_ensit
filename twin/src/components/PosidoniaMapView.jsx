@@ -68,6 +68,8 @@ function PosidoniaMapView({
   boats = [],
   curtains = [],
   plume = null,
+  labels = [],
+  route = [],
 }) {
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
@@ -190,6 +192,10 @@ function PosidoniaMapView({
             data: { type: "FeatureCollection", features: [] },
           },
           curtainLines: {
+            type: "geojson",
+            data: { type: "FeatureCollection", features: [] },
+          },
+          plannedRoute: {
             type: "geojson",
             data: { type: "FeatureCollection", features: [] },
           },
@@ -324,6 +330,12 @@ function PosidoniaMapView({
               "circle-stroke-color": "#ffffff",
               "circle-stroke-width": 2,
             },
+          },
+          {
+            id: "planned-route",
+            type: "line",
+            source: "plannedRoute",
+            paint: { "line-color": "#ffffff", "line-width": 2, "line-dasharray": [2, 2], "line-opacity": 0.85 },
           },
           {
             id: "curtain-line",
@@ -640,13 +652,54 @@ function PosidoniaMapView({
     }
   }, [alerts, missions]);
 
+  // Étiquettes des zones (nom, espèce ou niveau du Transformer, évolution) : marqueurs HTML cliquables
+  const labelMarkersRef = useRef(new Map());
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const vus = new Set();
+    for (const l of labels) {
+      vus.add(l.id);
+      let m = labelMarkersRef.current.get(l.id);
+      if (!m) {
+        const el = document.createElement("button");
+        el.className = "zone-label";
+        el.type = "button";
+        el.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          const cb = el._onClick;
+          if (cb) cb();
+        });
+        m = new maplibregl.Marker({ element: el, anchor: "bottom", offset: [0, -12] }).setLngLat([l.lon, l.lat]).addTo(map);
+        labelMarkersRef.current.set(l.id, m);
+      }
+      const el = m.getElement();
+      el._onClick = () => onSelectSiteForMission && onSelectSiteForMission({ pg_id: l.pg_id });
+      el.style.setProperty("--c", l.color);
+      el.innerHTML = `<b></b><span></span>`;
+      el.querySelector("b").textContent = l.titre;
+      el.querySelector("span").textContent = l.detail;
+      m.setLngLat([l.lon, l.lat]);
+    }
+    for (const [id, m] of labelMarkersRef.current) {
+      if (!vus.has(id)) {
+        m.remove();
+        labelMarkersRef.current.delete(id);
+      }
+    }
+  }, [labels, onSelectSiteForMission]);
+
   // Bateaux à rideaux, rideaux posés, panache de phosphogypse (agents IA)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     const apply = () => {
-      const b = map.getSource("boatPoints"), c = map.getSource("curtainLines"), p = map.getSource("plumeZone");
-      if (!b || !c || !p) return false;
+      const b = map.getSource("boatPoints"), c = map.getSource("curtainLines"), p = map.getSource("plumeZone"), r = map.getSource("plannedRoute");
+      if (!b || !c || !p || !r) return false;
+      r.setData({
+        type: "FeatureCollection",
+        features: route.length > 1 ? [{ type: "Feature", geometry: { type: "LineString", coordinates: route.map(([la, lo]) => [lo, la]) }, properties: {} }] : [],
+      });
       b.setData({
         type: "FeatureCollection",
         features: boats.map((x) => ({
@@ -675,7 +728,7 @@ function PosidoniaMapView({
       map.once("load", apply);
       return () => map.off("load", apply);
     }
-  }, [boats, curtains, plume]);
+  }, [boats, curtains, plume, route]);
 
   // Sync Drone & 600-point Trail
   useEffect(() => {

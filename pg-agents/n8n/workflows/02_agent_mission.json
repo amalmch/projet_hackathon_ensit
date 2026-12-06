@@ -1,4 +1,5 @@
 {
+ "id": "pgAgent02Mission",
  "name": "PG · Agent Mission (planifie le drone)",
  "nodes": [
   {
@@ -73,7 +74,7 @@
      },
      "conditions": [
       {
-       "id": "76cf1e83-55e9-4074-9f91-6fe569c679dc",
+       "id": "9beb27ff-4b18-4d07-a1fa-9abf4a80812a",
        "leftValue": "={{ $json.points.length }}",
        "operator": {
         "type": "number",

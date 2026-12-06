@@ -31,6 +31,16 @@ export const pg = {
   bateaux: () => req(`${API}/bateaux`),
   majBateau: (id, corps) => post(`${API}/bateaux/${id}`, corps),
   satellite: () => req(`${API}/satellite/turbidite`),
+  satelliteInfo: () => req(`${API}/satellite/info`),
+  satelliteImage: (couche, lat, lon, km = 6) => `${API}/satellite/image?couche=${couche}&lat=${lat}&lon=${lon}&km=${km}`,
+  async pollutionImage({ fichier, lat, lon, source = "drone" }) {
+    const f = new FormData();
+    f.append("image", fichier, fichier.name || "eau.jpg");
+    f.append("lat", lat);
+    f.append("lon", lon);
+    f.append("source", source);
+    return req(`${API}/pollution/image`, { method: "POST", body: f });
+  },
   rejet: (lat, lon, source = "drone") => post(`${API}/rejets`, { lat, lon, source }),
   cloreRejets: (note) => post(`${API}/rejets/clore`, { note }),
   experiences: () => req(`${API}/experiences/synthese`),
@@ -61,6 +71,8 @@ export const agents = {
 /* ---------- niveaux ---------- */
 // Gravité de l'API (couleur ou Transformer) → niveau de la plateforme
 export const NIVEAUX = {
+  pos: { label: "Posidonie · santé à évaluer", color: "#0b6b3a" },
+  cym: { label: "Cymodocée · santé à évaluer", color: "#7fd14a" },
   sain: { label: "Herbier sain", color: "#1f9d63" },
   min: { label: "Très peu infecté", color: "#2a9bd0" },
   moy: { label: "Moyennement infecté", color: "#e0971a" },
@@ -73,18 +85,19 @@ export function niveauZone(z) {
   const d = z.dernier_passage;
   if (!d) return "hist";
   if (d.couverture < 0.03) return "nu";
+  if (!d.sante_evaluee) return d.part_cymodocee > 0.5 ? "cym" : "pos";   // découverte : espèce connue, santé pas encore
   const inf = d.infection_pire;
   if (inf === "infection critique") return "tres";
   if (inf === "moyennement infecté") return "moy";
   if (inf === "très peu infecté") return "min";
-  return { "très peu": "sain", moyen: "moy", beaucoup: "tres" }[d.gravite] || "sain";
+  return "sain";   // YOLO état : toutes les herbes saines
 }
 
 /* Zone de l'API → « site » au format des composants carte / jumeau d'Amal */
 export function zoneVersSite(z) {
   const n = niveauZone(z);
   const d = z.dernier_passage;
-  const status = n === "sain" ? "healthy" : n === "nu" ? "dead_matte" : n === "hist" ? "dead_matte" : "infected";
+  const status = ["sain", "pos", "cym"].includes(n) ? "healthy" : n === "nu" || n === "hist" ? "dead_matte" : "infected";
   return {
     id: `Z-${z.id}`,
     pg_id: z.id,
@@ -145,3 +158,22 @@ export function dms(v, pos, neg) {
 
 export const fmt = (v, d = 0) => Number(v).toLocaleString("fr-FR", { maximumFractionDigits: d, minimumFractionDigits: d });
 export const distM = (a, b) => Math.hypot((a.lon - b.lon) * 92439, (a.lat - b.lat) * 110922);
+
+export const espece = (d) => (!d || d.couverture < 0.03 ? "aucune" : d.part_cymodocee > 0.5 ? "Cymodocea nodosa" : "Posidonia oceanica");
+
+/* Étiquette affichée sur la carte GPS pour une zone */
+export function etiquetteZone(z) {
+  const n = niveauZone(z), d = z.dernier_passage;
+  let detail = "";
+  if (n === "pos" || n === "cym") detail = espece(d);
+  else if (n === "hist") detail = "ancienne zone, à visiter";
+  else if (n === "nu") detail = "herbier disparu";
+  else {
+    const pcts = (d?.infection_details || []).map((t) => Number(String(t).match(/(\d+) %/)?.[1])).filter((x) => !Number.isNaN(x));
+    const pct = pcts.length ? Math.max(...pcts) : null;
+    detail = NIVEAUX[n].label + (pct != null && n !== "sain" ? ` · ${pct} %` : "");
+    if (d?.evolution_pct != null && d.n_passages > 1 && Math.abs(d.evolution_pct) >= 1)
+      detail += ` · évol. ${d.evolution_pct > 0 ? "+" : ""}${Math.round(d.evolution_pct)} %`;
+  }
+  return { titre: z.nom, detail, color: NIVEAUX[n].color };
+}

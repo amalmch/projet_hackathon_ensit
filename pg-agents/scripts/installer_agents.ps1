@@ -1,15 +1,12 @@
-# PosidoniaGuard · importe et active les 7 agents dans n8n (Windows PowerShell).
-#   1. Arrêter n8n s'il tourne (Ctrl+C dans sa fenêtre).
-#   2. Dans le dossier pg-agents :   powershell -ExecutionPolicy Bypass -File scripts\installer_agents.ps1
-#   3. Relancer n8n :                npx n8n start   (ou scripts\demarrer_tout.ps1)
-$ErrorActionPreference = "Continue"
-$wf = Resolve-Path (Join-Path $PSScriptRoot "..\n8n\workflows")
-Write-Host "Import des workflows depuis $wf" -ForegroundColor Cyan
-npx --yes n8n import:workflow --separate --input="$wf"
-Write-Host "Activation des workflows" -ForegroundColor Cyan
-npx --yes n8n update:workflow --all --active=true
-if ($LASTEXITCODE -ne 0) {
-  Write-Host "Activation automatique impossible avec cette version de n8n." -ForegroundColor Yellow
-  Write-Host "Ouvrir http://localhost:5678, ouvrir chaque workflow « PG · Agent … » et cliquer sur Publish / Active." -ForegroundColor Yellow
+# PosidoniaGuard · importe ET publie les 7 agents dans n8n (n8n 1.x et 2.x).
+#   1. Arrêter n8n (Ctrl+C dans sa fenêtre).
+#   2. powershell -ExecutionPolicy Bypass -File scripts\installer_agents.ps1
+#   3. Relancer n8n (ou, à la racine du projet : python DEMARRER.py, qui fait tout).
+$py = $null
+foreach ($c in @("$env:USERPROFILE\anaconda3\python.exe", "$env:USERPROFILE\miniconda3\python.exe",
+                 "$env:ProgramData\anaconda3\python.exe", "$env:LOCALAPPDATA\anaconda3\python.exe")) {
+  if (Test-Path $c) { $py = $c; break }
 }
-Write-Host "Terminé. Relancer n8n : npx n8n start" -ForegroundColor Green
+if (-not $py) { $py = (Get-Command python -ErrorAction SilentlyContinue).Source }
+if (-not $py) { Write-Host "Python introuvable." -ForegroundColor Red; exit 1 }
+& $py (Join-Path $PSScriptRoot "installer_agents.py")

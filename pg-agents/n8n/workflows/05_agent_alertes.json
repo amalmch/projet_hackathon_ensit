@@ -1,4 +1,5 @@
 {
+ "id": "pgAgent05Alertes",
  "name": "PG · Agent Alertes (usine, bateaux à rideaux, INSTM)",
  "nodes": [
   {
@@ -32,7 +33,7 @@
   },
   {
    "parameters": {
-    "jsCode": "const C = $('Config').first().json;\nconst get = (p) => this.helpers.httpRequest({ method: 'GET', url: C.api + p, json: true });\n\nconst [bateaux, zones] = await Promise.all([get('/bateaux'), get('/zones')]);\nconst out = [];\nfor (const a of (C.entree.alertes || [])) {\n  if (a.statut && a.statut !== 'ouverte') continue;              // déjà traitée\n  const z = zones.find(z => z.id === a.zone_id);\n  const grav = z?.dernier_passage?.gravite ?? null;               // null = sain\n  const libres = bateaux.filter(b => b.statut === 'au_port' || b.statut === 'disponible');\n  const d = (b) => Math.hypot(b.lat - a.lat, (b.lon - a.lon) * Math.cos(a.lat * Math.PI / 180));\n  libres.sort((x, y) => d(x) - d(y));\n  const etat = { 'très peu': 'très peu infecté', 'moyen': 'moyennement infecté', 'beaucoup': 'en infection critique' }[grav] || 'sain';\n  out.push({ json: { ...a, zone_nom: z?.nom || 'secteur de l’émissaire', gravite_zone: grav, etat_zone: etat,\n    // Rideau seulement devant un herbier sain ou très peu atteint : ailleurs il ne sauverait pas l'herbier.\n    rideau_autorise: grav === null || grav === 'très peu',\n    bateau: libres[0] || null, carte: `https://maps.google.com/?q=${a.lat},${a.lon}` } });\n}\nreturn out;"
+    "jsCode": "const C = $('Config').first().json;\nconst get = (p) => this.helpers.httpRequest({ method: 'GET', url: C.api + p, json: true });\n\nconst [bateaux, zones] = await Promise.all([get('/bateaux'), get('/zones')]);\nconst libres = bateaux.filter(b => b.statut === 'au_port' || b.statut === 'disponible');\nconst out = [];\n// Rejets d'abord : le premier bateau libre va contenir le panache, les suivants protègent les herbiers\nconst liste = (C.entree.alertes || []).slice().sort((a, b) => (a.type === 'rejet_detecte' ? 0 : 1) - (b.type === 'rejet_detecte' ? 0 : 1));\nfor (const a of liste) {\n  if (a.statut && a.statut !== 'ouverte') continue;              // déjà traitée\n  const z = zones.find(z => z.id === a.zone_id);\n  const grav = z?.dernier_passage?.gravite ?? null;               // null = sain\n  const etat = { 'très peu': 'très peu infecté', 'moyen': 'moyennement infecté', 'beaucoup': 'en infection critique' }[grav] || 'sain';\n  // Rideau devant un herbier seulement s'il est sain ou très peu atteint : ailleurs il ne sauverait pas l'herbier.\n  const rideau = a.type === 'rejet_detecte' || (a.type === 'zone_a_proteger' && (grav === null || grav === 'très peu'));\n  let bateau = null;\n  if (rideau && libres.length) {\n    const d = (b) => Math.hypot(b.lat - a.lat, (b.lon - a.lon) * Math.cos(a.lat * Math.PI / 180));\n    libres.sort((x, y) => d(x) - d(y));\n    bateau = libres.shift();\n  }\n  out.push({ json: { ...a, zone_nom: z?.nom || 'panache de phosphogypse', gravite_zone: grav, etat_zone: etat,\n    rideau_autorise: rideau, bateau, carte: `https://maps.google.com/?q=${a.lat},${a.lon}` } });\n}\nreturn out;"
    },
    "id": "870f05c7-db75-5fbc-8b80-89ada54bb27f",
    "name": "Trier les alertes",
@@ -56,7 +57,7 @@
         },
         "conditions": [
          {
-          "id": "f0c62d8c-3ab3-4312-8b4e-84e879900bc3",
+          "id": "a8676d49-695d-4bdc-b8d2-e8f49f932b91",
           "leftValue": "={{ $json.type }}",
           "operator": {
            "type": "string",
@@ -79,7 +80,7 @@
         },
         "conditions": [
          {
-          "id": "3855d7fb-72c2-4dc8-9aeb-cdf7d5549bfe",
+          "id": "ea761efa-5f03-4987-b88b-7819a74b6fc7",
           "leftValue": "={{ $json.type }}",
           "operator": {
            "type": "string",
@@ -102,7 +103,7 @@
         },
         "conditions": [
          {
-          "id": "c6a01f50-99bc-4b3a-9fb9-af01b46c0a25",
+          "id": "fa436463-5d1c-4a1e-9749-fd0d964fd0df",
           "leftValue": "={{ $json.type }}",
           "operator": {
            "type": "string",
@@ -174,6 +175,78 @@
   },
   {
    "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose"
+     },
+     "conditions": [
+      {
+       "id": "6960c567-ea7e-419a-ae00-2717738b760b",
+       "leftValue": "={{ $('Trier les alertes').item.json.bateau !== null }}",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "403500ab-f2aa-58d1-aee9-32c195d1fb3f",
+   "name": "Bateau libre pour contenir ?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    960,
+    -160
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/bateaux/{{ $('Trier les alertes').item.json.bateau.id }}",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ statut: 'en_route', cible: { alerte_id: $('Trier les alertes').item.json.id, zone: 'panache de phosphogypse', confinement: true, lat: $('Trier les alertes').item.json.lat, lon: $('Trier les alertes').item.json.lon } }) }}"
+   },
+   "id": "f177fe21-a56f-5905-8712-210dae0056a6",
+   "name": "Envoyer le bateau (confinement)",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1180,
+    -240
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/notifier",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ destinataire: 'bateaux', agent: 'Alertes', texte: $('Trier les alertes').item.json.bateau.nom + ' : déployer le rideau anti-turbidité AUTOUR du panache de phosphogypse pour le contenir.\\nPosition : ' + $('Trier les alertes').item.json.carte }) }}"
+   },
+   "id": "0ba43f2e-e87f-5b93-9ef0-62c10c96fad6",
+   "name": "Prévenir l'équipage (confinement)",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1400,
+    -240
+   ]
+  },
+  {
+   "parameters": {
     "method": "POST",
     "url": "={{ $('Config').first().json.api }}/alertes/{{ $('Trier les alertes').item.json.id }}/statut",
     "options": {
@@ -181,15 +254,35 @@
     },
     "sendBody": true,
     "specifyBody": "json",
-    "jsonBody": "={{ JSON.stringify({ statut: 'notifiee', note: 'usine et autorités prévenues' }) }}"
+    "jsonBody": "={{ JSON.stringify({ statut: 'bateau_envoye', note: 'usine et autorités prévenues ; ' + $('Trier les alertes').item.json.bateau.id + ' contient le panache' }) }}"
+   },
+   "id": "e7de4754-5b01-5766-9423-0eac927416a5",
+   "name": "Statut : bateau envoyé (rejet)",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1620,
+    -240
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/alertes/{{ $('Trier les alertes').item.json.id }}/statut",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ statut: 'notifiee', note: 'usine et autorités prévenues ; aucun bateau libre' }) }}"
    },
    "id": "4aaafe99-f9c4-5585-9293-158ac7f967ce",
    "name": "Statut : notifiée",
    "type": "n8n-nodes-base.httpRequest",
    "typeVersion": 4.2,
    "position": [
-    960,
-    -160
+    1180,
+    -80
    ]
   },
   {
@@ -202,7 +295,7 @@
      },
      "conditions": [
       {
-       "id": "c9d295cc-90a6-4eb3-ac57-a4500c4f73ce",
+       "id": "e73f13d7-dbb0-4131-99ea-2613794c32a7",
        "leftValue": "={{ $json.rideau_autorise && $json.bateau !== null }}",
        "operator": {
         "type": "boolean",
@@ -406,7 +499,7 @@
   },
   {
    "parameters": {
-    "content": "## Agent Alertes\nRejet détecté → usine GCT + autorités (preuve horodatée).\nZone à protéger → bateau libre le plus proche, SEULEMENT si l'herbier est sain ou très peu atteint ; sinon l'équipe est prévenue.\nInfection critique → demande d'expertise rédigée par le LLM, envoyée à l'INSTM (transplantation, jamais d'arrachage).\nAutres (dégradation, stress thermique, amélioration) → équipe.",
+    "content": "## Agent Alertes\nRejet détecté → usine GCT + autorités (preuve horodatée) + bateau libre le plus proche qui contient le panache avec son rideau.\nZone à protéger → bateau libre le plus proche, SEULEMENT si l'herbier est sain ou très peu atteint ; sinon l'équipe est prévenue.\nInfection critique → demande d'expertise rédigée par le LLM, envoyée à l'INSTM (transplantation, jamais d'arrachage).\nAutres (dégradation, stress thermique, amélioration) → équipe.",
     "height": 260,
     "width": 420
    },
@@ -501,7 +594,47 @@
    "main": [
     [
      {
+      "node": "Bateau libre pour contenir ?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Bateau libre pour contenir ?": {
+   "main": [
+    [
+     {
+      "node": "Envoyer le bateau (confinement)",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
       "node": "Statut : notifiée",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Envoyer le bateau (confinement)": {
+   "main": [
+    [
+     {
+      "node": "Prévenir l'équipage (confinement)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Prévenir l'équipage (confinement)": {
+   "main": [
+    [
+     {
+      "node": "Statut : bateau envoyé (rejet)",
       "type": "main",
       "index": 0
      }

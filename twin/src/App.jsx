@@ -3,7 +3,7 @@ import Twin3DView from "./components/Twin3DView.jsx";
 import PosidoniaMapView from "./components/PosidoniaMapView.jsx";
 import InfoPanel from "./components/InfoPanel.jsx";
 import { BBOX, DRONE_CONFIG } from "./constants/geo.js";
-import { alerteVersAlert, fmt, niveauZone, pg, zoneVersSite } from "./api/pg.js";
+import { alerteVersAlert, etiquetteZone, fmt, niveauZone, pg, zoneVersSite } from "./api/pg.js";
 import { SCENARIOS, envoyerSur, preparerDemo, retourBase } from "./scenarios.js";
 import { BASE } from "./demoData.js";
 import {
@@ -18,7 +18,7 @@ const INITIAL_TELEMETRY = {
 const RAIL = [
   { id: "vue", label: "Accueil", Icon: LayoutDashboard },
   { id: "drone", label: "Drone", Icon: Waves },
-  { id: "herb", label: "Herbiers", Icon: Leaf },
+  { id: "herb", label: "Mémoire", Icon: Leaf },
   { id: "det", label: "Détections", Icon: Camera },
   { id: "pol", label: "Pollution", Icon: Factory },
   { id: "alert", label: "Alertes", Icon: Bell },
@@ -46,6 +46,10 @@ export default function App() {
   const [selZone, setSelZone] = useState(null);
   const [st, setSt] = useState({ zones: [], alertes: [], journal: [], missions: [], missionActive: null, bateaux: [], experiences: [] });
   const [apiOk, setApiOk] = useState(null);
+  const [apiErreur, setApiErreur] = useState("");
+  const [n8nOk, setN8nOk] = useState(null);
+  const [route, setRoute] = useState([]);
+  const [photo, setPhoto] = useState(null);
   const [wsConnected, setWsConnected] = useState(false);
   const [telemetry, setTelemetry] = useState(INITIAL_TELEMETRY);
   const [trail, setTrail] = useState([]);
@@ -75,9 +79,11 @@ export default function App() {
       ]);
       setSt((s) => ({ ...s, zones, alertes, journal, missions, missionActive, bateaux }));
       setApiOk(true);
+      setApiErreur("");
       return { zones, alertes, journal, missions, missionActive, bateaux };
     } catch (e) {
       setApiOk(false);
+      setApiErreur(String(e.message || e));
       return null;
     }
   }, []);
@@ -86,7 +92,10 @@ export default function App() {
     const i = setInterval(() => document.visibilityState === "visible" && refresh(), 2500);
     const j = setInterval(() => pg.experiences().then((x) => setSt((s) => ({ ...s, experiences: x || [] }))).catch(() => {}), 15000);
     pg.experiences().then((x) => setSt((s) => ({ ...s, experiences: x || [] }))).catch(() => {});
-    return () => { clearInterval(i); clearInterval(j); };
+    const n8n = () => fetch("/sante-n8n").then((r) => setN8nOk(r.ok)).catch(() => setN8nOk(false));
+    n8n();
+    const k = setInterval(n8n, 10000);
+    return () => { clearInterval(i); clearInterval(j); clearInterval(k); };
   }, [refresh]);
 
   /* ================= serveur d'Amal ================= */
@@ -167,22 +176,27 @@ export default function App() {
     const d = telemetryRef.current.drone;
     for (let a = d.alt_m; a <= -2; a += 2.5) { poserDrone({ ...d, alt_m: a, phase: "Remontée : point GPS en surface" }, a > -4.5); await pause(70); }
   }, [poserDrone]);
+  const boatAnimRef = useRef({});
+  useEffect(() => { boatAnimRef.current = boatAnim; }, [boatAnim]);
   const naviguer = useCallback(async (b, lat, lon) => {
-    const n = 24;
+    const d = boatAnimRef.current[b.id] || { lat: b.lat, lon: b.lon };
+    const n = Math.max(12, Math.min(40, Math.round(Math.hypot((lon - d.lon) * 92439, (lat - d.lat) * 110922) / 150)));
     for (let i = 1; i <= n; i++) {
       const t = i / n;
-      setBoatAnim((p) => ({ ...p, [b.id]: { lat: b.lat + (lat - b.lat) * t, lon: b.lon + (lon - b.lon) * t } }));
+      setBoatAnim((p) => ({ ...p, [b.id]: { lat: d.lat + (lat - d.lat) * t, lon: d.lon + (lon - d.lon) * t } }));
       await pause(90);
     }
-    await pg.majBateau(b.id, { statut: "en_route", lat, lon }).catch(() => {});
-    setBoatAnim((p) => { const q = { ...p }; delete q[b.id]; return q; });
+    await pg.majBateau(b.id, { statut: b.statut === "rideau_pose" ? "rideau_pose" : "en_route", lat, lon }).catch(() => {});
+  }, []);
+  const deplacerBateau = useCallback(async (id, [lat, lon]) => {
+    setBoatAnim((p) => ({ ...p, [id]: { lat, lon } }));
   }, []);
 
   const say = useCallback((agent, msg) => { setMessage(msg); return pg.ecrireJournal(agent, msg).catch(() => {}); }, []);
   const ctx = useMemo(() => ({
-    say, voler, plonger, remonter, naviguer, refresh, setPlume, setCurtains,
+    say, voler, plonger, remonter, naviguer, deplacerBateau, refresh, setPlume, setCurtains, setRoute, setPhoto,
     selectZone: (id) => { setSelZone(id); },
-  }), [say, voler, plonger, remonter, naviguer, refresh]);
+  }), [say, voler, plonger, remonter, naviguer, deplacerBateau, refresh]);
 
   const lancer = useCallback(async (cle, fn) => {
     if (enCours !== null) return;
@@ -208,7 +222,14 @@ export default function App() {
   const sitesJumeau = useMemo(() => [...sitesPg.filter((s) => s.niveau !== "hist"), ...(amalVisibles ? amalSites : [])], [sitesPg, amalSites, amalVisibles]);
   const alertesEnCours = useMemo(() => st.alertes.filter((a) => !String(a.statut).startsWith("clos")), [st.alertes]);
   const alertsCarte = useMemo(() => [...alertesEnCours.filter((a) => a.lat != null).map(alerteVersAlert), ...(amalVisibles ? amalAlerts : [])], [alertesEnCours, amalAlerts, amalVisibles]);
-  const bateaux = useMemo(() => st.bateaux.map((b) => ({ ...b, ...(boatAnim[b.id] || {}) })), [st.bateaux, boatAnim]);
+  const bateaux = useMemo(() => st.bateaux.map((b) => ({ ...b, ...(b.statut === "au_port" && !boatAnim[b.id] ? {} : boatAnim[b.id] || {}) })), [st.bateaux, boatAnim]);
+  useEffect(() => {
+    // un bateau rentré au port n'est plus animé : on oublie sa position animée
+    const auPort = st.bateaux.filter((b) => b.statut === "au_port").map((b) => b.id);
+    if (auPort.some((id) => boatAnimRef.current[id]) && enCours === null)
+      setBoatAnim((p) => { const q = { ...p }; auPort.forEach((id) => delete q[id]); return q; });
+  }, [st.bateaux, enCours]);
+  const etiquettes = useMemo(() => st.zones.map((z) => ({ id: z.id, pg_id: z.id, lat: z.lat, lon: z.lon, ...etiquetteZone(z) })), [st.zones]);
 
   const kpi = useMemo(() => {
     const vis = st.zones.filter((z) => z.dernier_passage && z.dernier_passage.couverture >= 0.03);
@@ -241,7 +262,9 @@ export default function App() {
   }, [refresh]);
 
   const panelProps = {
-    view, st, selZone, onSelectZone: setSelZone, telemetry, enCours: enCours !== null, plume,
+    view, st, selZone, onSelectZone: setSelZone, telemetry, enCours: enCours !== null, plume, setPlume, apiOk, apiErreur, n8nOk,
+    onVoirCarte: (z) => { setFocusTarget({ lat: z.lat, lon: z.lon, _ts: Date.now() }); setSelZone(z.id); },
+    onMessage: setMessage,
     onPreparer: () => lancer("prep", () => preparerDemo(ctx)),
     onSendDrone: (z) => lancer("drone", (av) => envoyerSur(ctx, z, av)),
     onRetourBase: () => lancer("drone", () => retourBase(ctx)),
@@ -313,7 +336,8 @@ export default function App() {
           {kpi.map(([v, l]) => (<div className="kpi" key={l}><b>{v}</b><span>{l}</span></div>))}
         </div>
         <div className="chips">
-          <span className={`chip ${apiOk ? "live" : ""}`}><i />{apiOk === false ? "API d'analyse injoignable" : "Agents IA actifs"}</span>
+          <button className={`chip ${apiOk ? "live" : "ko"}`} onClick={() => { setView("doc"); setSelZone(null); }} title={apiErreur || "API d'analyse (port 8100)"}><i />{apiOk === false ? "API d'analyse injoignable" : "API d'analyse"}</button>
+          <span className={`chip ${n8nOk ? "live" : "ko"}`} title="n8n (port 5678)"><i />{n8nOk ? "Agents IA actifs" : "Agents IA arrêtés"}</span>
           <span className={`chip ${wsConnected ? "live" : ""}`}><i />{wsConnected ? "Jumeau connecté" : "Jumeau hors ligne"}</span>
           <Horloge />
         </div>
@@ -340,6 +364,8 @@ export default function App() {
                   boats={bateaux}
                   curtains={curtains}
                   plume={plume}
+                  labels={etiquettes}
+                  route={route}
                   onSavePosidonia={() => {}}
                   onSelectSiteForMission={onSelectSite}
                   onFocusIn3D={(l) => setFocusTarget({ ...l, _ts: Date.now() })}
@@ -349,7 +375,7 @@ export default function App() {
                 />
               </div></div>
               <div className="legend">
-                {[["#1f9d63", "Sain"], ["#2a9bd0", "Très peu infecté (< 10 %)"], ["#e0971a", "Moyennement (10–40 %)"], ["#e0604b", "Critique (≥ 40 %)"], ["#7d8f95", "Ancienne zone"], ["#ffd166", "Bateau / rideau"], ["#fbbf24", "Drone"]].map(([c, l]) => (
+                {[["#0b6b3a", "Posidonie (à évaluer)"], ["#7fd14a", "Cymodocée (à évaluer)"], ["#1f9d63", "Sain"], ["#2a9bd0", "Très peu infecté (< 10 %)"], ["#e0971a", "Moyennement (10–40 %)"], ["#e0604b", "Critique (≥ 40 %)"], ["#7d8f95", "Ancienne zone"], ["#ffd166", "Bateau / rideau"]].map(([c, l]) => (
                   <span key={l}><i style={{ background: c }} />{l}</span>
                 ))}
               </div>
@@ -373,6 +399,23 @@ export default function App() {
                   onManualMoveDrone={(d) => poserDrone(d)}
                   lastGeolocEvent={message}
                 />
+                {photo && (
+                  <div className="cam-drone">
+                    <div className="cam-titre">Caméra du drone · {photo.titre}</div>
+                    <div className="cam-img">
+                      <img src={photo.url} alt={photo.titre} />
+                      <svg viewBox="0 0 640 640" preserveAspectRatio="none">
+                        {(photo.dets || []).map((d, i) => (
+                          <g key={i}>
+                            <rect x={d.box[0]} y={d.box[1]} width={d.box[2] - d.box[0]} height={d.box[3] - d.box[1]} fill="none" stroke={d.classe === "posidonie" ? "#16c060" : "#ff9a3c"} strokeWidth="6" />
+                          </g>
+                        ))}
+                      </svg>
+                    </div>
+                    <div className="cam-leg">{photo.legende ? photo.legende : (photo.dets || []).length ? `${photo.dets.length} détection(s) · ${[...new Set(photo.dets.map((d) => (d.classe === "posidonie" ? "posidonie" : "cymodocée")))].join(", ")}` : "aucune herbe détectée"}</div>
+                    <button className="cam-x" onClick={() => setPhoto(null)} aria-label="Fermer">×</button>
+                  </div>
+                )}
               </div></div>
               <div className="legend">
                 <span><i style={{ background: "#0e8a45" }} />Posidonie</span>

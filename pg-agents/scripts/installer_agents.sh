@@ -1,8 +1,3 @@
 #!/usr/bin/env bash
-# PosidoniaGuard · importe et active les 7 agents dans n8n (Linux / macOS). Arrêter n8n avant.
-set -u
-WF="$(cd "$(dirname "$0")/../n8n/workflows" && pwd)"
-npx --yes n8n import:workflow --separate --input="$WF"
-npx --yes n8n update:workflow --all --active=true || \
-  echo "Activer chaque workflow « PG · Agent … » dans l'interface (bouton Publish / Active)."
-echo "Terminé. Relancer : npx n8n start"
+# PosidoniaGuard · importe ET publie les 7 agents dans n8n (1.x et 2.x). Arrêter n8n avant.
+exec python3 "$(dirname "$0")/installer_agents.py"

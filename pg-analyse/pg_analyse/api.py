@@ -42,7 +42,9 @@ def _charger_env(chemin=".env"):
             ligne = ligne.strip()
             if ligne and not ligne.startswith("#") and "=" in ligne:
                 k, v = ligne.split("=", 1)
-                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+                v = v.split(" #")[0].split("\t#")[0].strip().strip('"').strip("'")   # commentaire en fin de ligne
+                if v:
+                    os.environ.setdefault(k.strip(), v)
 
 
 _charger_env()
@@ -104,7 +106,8 @@ def zones():
             "part_cymodocee": round(last["analyse"]["especes"]["cymodocee"]["couverture"] / max(1e-6, last["analyse"]["couverture_totale"]), 3),
             "infection_pire": (last["analyse"].get("infection") or {}).get("pire_niveau"),
             "infection_details": [d.get("affichage") for d in (last["analyse"].get("infection") or {}).get("details", [])],
-            "recolonisation": bool((last["comparaison"] or {}).get("recolonisation_cymodocee"))}))
+            "recolonisation": bool((last["comparaison"] or {}).get("recolonisation_cymodocee")),
+            "sante_evaluee": bool(last["analyse"].get("infection"))}))
     return out
 
 
@@ -143,15 +146,15 @@ def statut(aid: int, body: dict):
     return r
 
 
-@app.post("/rejets")
-def rejet(body: dict):
-    """Un rejet vu par le satellite (niveau 1) ou une bouée (niveau 3). Les zones saines ou peu
-    atteintes à moins de 2 km reçoivent une alerte « zone à protéger »."""
-    r = {"lat": float(body["lat"]), "lon": float(body["lon"]), "source": body.get("source", "satellite"), "t": now()}
+def enregistrer_rejet(lat: float, lon: float, source: str, details: dict | None = None) -> dict:
+    """Enregistre un rejet : alerte « rejet détecté » (usine, autorités, bateau à rideau pour le contenir) et
+    alerte « zone à protéger » pour chaque herbier sain ou peu atteint à moins de 2 km. Prévient l'agent Alertes."""
+    r = {"lat": float(lat), "lon": float(lon), "source": source, "t": now(), **(details or {})}
     REJETS.append(r)
     nouv = [STORE.add_alert({"type": "rejet_detecte", "gravite": "haute", "lat": r["lat"], "lon": r["lon"],
-                     "message": f"Rejet signalé par {r['source']}.", "action": "Alerter l'usine et les autorités ; envoyer le drone confirmer.",
-                     "details": r})]
+                             "message": f"Rejet de phosphogypse détecté par {source}.",
+                             "action": "Alerter l'usine et les autorités ; bateau à rideau pour contenir le panache.",
+                             "details": r})]
     touched = []
     for z in STORE.zones():
         last = STORE.last_passage(z["id"])
@@ -162,7 +165,35 @@ def rejet(body: dict):
             touched.append({"zone": z["nom"], "alerte_id": aid})
             nouv.append(aid)
     agents_api.declencher("pg-alertes", {"origine": "rejet", "alertes": [a for a in STORE.alerts() if a["id"] in nouv]})
-    return {"rejet": r, "zones_a_proteger": touched}
+    return {"rejet": r, "zones_a_proteger": touched, "alertes": nouv}
+
+
+@app.post("/rejets")
+def rejet(body: dict):
+    """Un rejet signalé (satellite, bouée, opérateur ou drone)."""
+    return enregistrer_rejet(body["lat"], body["lon"], body.get("source", "satellite"))
+
+
+@app.post("/pollution/image")
+async def pollution_image(image: UploadFile = File(...), lat: float = Form(...), lon: float = Form(...),
+                          source: str = Form("drone")):
+    """Le drone photographie l'eau (loin des herbiers) : détecteur de panache (eau blanchâtre ET lisse).
+    Au-delà du seuil, le rejet est enregistré et les agents sont prévenus. Ne crée pas de zone d'herbier."""
+    import numpy as np
+    from .vision import plume
+    img = Image.open(io.BytesIO(await image.read())).convert("RGB")
+    rgb = np.asarray(img)
+    ratio = plume(rgb, np.zeros(rgb.shape[:2], bool))
+    Path(C.IMAGES_DIR).mkdir(parents=True, exist_ok=True)
+    nom = f"pollution_{now().replace(':', '-')[:19]}.jpg"
+    img.save(Path(C.IMAGES_DIR) / nom, quality=88)
+    panache = ratio >= C.PLUME_RATIO_ALERT
+    res = {"ratio_panache": round(float(ratio), 3), "seuil": C.PLUME_RATIO_ALERT, "panache": bool(panache), "image": nom}
+    if panache:
+        res.update(enregistrer_rejet(lat, lon, source, {"ratio_panache": round(float(ratio), 3), "image": nom}))
+    else:
+        agents_api.log("Pollution", f"Eau contrôlée par le {source} ({lat:.5f}, {lon:.5f}) : RAS (panache {ratio:.0%}).")
+    return res
 
 
 @app.post("/rejets/clore")

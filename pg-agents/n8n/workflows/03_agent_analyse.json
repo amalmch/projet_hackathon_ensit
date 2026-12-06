@@ -1,4 +1,5 @@
 {
+ "id": "pgAgent03Analyse",
  "name": "PG · Agent Analyse (après chaque passage du drone)",
  "nodes": [
   {
@@ -73,7 +74,7 @@
      },
      "conditions": [
       {
-       "id": "94ee15af-4136-44cf-a029-08bb6fabe3fd",
+       "id": "42960ef4-6588-4e2f-8285-b7fa5eed2fbc",
        "leftValue": "={{ $('Lire le résultat').first().json.alertes.length }}",
        "operator": {
         "type": "number",

@@ -44,7 +44,11 @@ class WF:
             self.link(a, b)
 
     def save(self, fname, notes=""):
-        wf = {"name": self.name, "nodes": self.nodes, "connections": self.conn, "active": False,
+        # identifiant fixe : réimporter met à jour le même workflow (pas de doublon) et permet
+        # de le publier en ligne de commande (n8n 2.x : publish:workflow --id=...)
+        wid = "pgAgent" + fname.split("_")[0] + fname.split("_")[-1].split(".")[0][:7].capitalize()
+        wid = (wid + "0000000000000000")[:16]
+        wf = {"id": wid, "name": self.name, "nodes": self.nodes, "connections": self.conn, "active": False,
               "settings": {"executionOrder": "v1", "saveManualExecutions": True},
               "pinData": {}, "meta": {"templateCredsSetupCompleted": True}, "tags": []}
         if notes:
@@ -288,19 +292,25 @@ wh = webhook(w, "pg-alertes")
 cf = config(w)
 tri = code(w, "Trier les alertes", HTTP_JS + r"""
 const [bateaux, zones] = await Promise.all([get('/bateaux'), get('/zones')]);
+const libres = bateaux.filter(b => b.statut === 'au_port' || b.statut === 'disponible');
 const out = [];
-for (const a of (C.entree.alertes || [])) {
+// Rejets d'abord : le premier bateau libre va contenir le panache, les suivants protègent les herbiers
+const liste = (C.entree.alertes || []).slice().sort((a, b) => (a.type === 'rejet_detecte' ? 0 : 1) - (b.type === 'rejet_detecte' ? 0 : 1));
+for (const a of liste) {
   if (a.statut && a.statut !== 'ouverte') continue;              // déjà traitée
   const z = zones.find(z => z.id === a.zone_id);
   const grav = z?.dernier_passage?.gravite ?? null;               // null = sain
-  const libres = bateaux.filter(b => b.statut === 'au_port' || b.statut === 'disponible');
-  const d = (b) => Math.hypot(b.lat - a.lat, (b.lon - a.lon) * Math.cos(a.lat * Math.PI / 180));
-  libres.sort((x, y) => d(x) - d(y));
   const etat = { 'très peu': 'très peu infecté', 'moyen': 'moyennement infecté', 'beaucoup': 'en infection critique' }[grav] || 'sain';
-  out.push({ json: { ...a, zone_nom: z?.nom || 'secteur de l’émissaire', gravite_zone: grav, etat_zone: etat,
-    // Rideau seulement devant un herbier sain ou très peu atteint : ailleurs il ne sauverait pas l'herbier.
-    rideau_autorise: grav === null || grav === 'très peu',
-    bateau: libres[0] || null, carte: `https://maps.google.com/?q=${a.lat},${a.lon}` } });
+  // Rideau devant un herbier seulement s'il est sain ou très peu atteint : ailleurs il ne sauverait pas l'herbier.
+  const rideau = a.type === 'rejet_detecte' || (a.type === 'zone_a_proteger' && (grav === null || grav === 'très peu'));
+  let bateau = null;
+  if (rideau && libres.length) {
+    const d = (b) => Math.hypot(b.lat - a.lat, (b.lon - a.lon) * Math.cos(a.lat * Math.PI / 180));
+    libres.sort((x, y) => d(x) - d(y));
+    bateau = libres.shift();
+  }
+  out.push({ json: { ...a, zone_nom: z?.nom || 'panache de phosphogypse', gravite_zone: grav, etat_zone: etat,
+    rideau_autorise: rideau, bateau, carte: `https://maps.google.com/?q=${a.lat},${a.lon}` } });
 }
 return out;""", 40, 100)
 sw = switch(w, "Type d'alerte", "={{ $json.type }}",
@@ -310,8 +320,15 @@ usine = http(w, "Alerter l'usine GCT", "POST", f"={{{{ {C}.api }}}}/notifier",
              NOTIF("'usine'", "'⚠️ Rejet détecté près de l’émissaire, le ' + $json.t + '.\\n' + $json.message + '\\nPosition : ' + $json.carte + '\\nMerci de vérifier vos rejets. Preuve horodatée et image conservées.'", "Alertes"), 520, -160)
 auto = http(w, "Alerter les autorités", "POST", f"={{{{ {C}.api }}}}/notifier",
             NOTIF("'autorites'", "'Rejet de phosphogypse détecté (' + $('Trier les alertes').item.json.message + '). Position : ' + $('Trier les alertes').item.json.carte", "Alertes"), 740, -160)
+okb = if_(w, "Bateau libre pour contenir ?", "={{ $('Trier les alertes').item.json.bateau !== null }}", "true", None, "boolean", 960, -160)
+batr = http(w, "Envoyer le bateau (confinement)", "POST", f"={{{{ {C}.api }}}}/bateaux/{{{{ $('Trier les alertes').item.json.bateau.id }}}}",
+            "={{ JSON.stringify({ statut: 'en_route', cible: { alerte_id: $('Trier les alertes').item.json.id, zone: 'panache de phosphogypse', confinement: true, lat: $('Trier les alertes').item.json.lat, lon: $('Trier les alertes').item.json.lon } }) }}", 1180, -240)
+eqr = http(w, "Prévenir l'équipage (confinement)", "POST", f"={{{{ {C}.api }}}}/notifier",
+           NOTIF("'bateaux'", "$('Trier les alertes').item.json.bateau.nom + ' : déployer le rideau anti-turbidité AUTOUR du panache de phosphogypse pour le contenir.\\nPosition : ' + $('Trier les alertes').item.json.carte", "Alertes"), 1400, -240)
+st1b = http(w, "Statut : bateau envoyé (rejet)", "POST", f"={{{{ {C}.api }}}}/alertes/{{{{ $('Trier les alertes').item.json.id }}}}/statut",
+            "={{ JSON.stringify({ statut: 'bateau_envoye', note: 'usine et autorités prévenues ; ' + $('Trier les alertes').item.json.bateau.id + ' contient le panache' }) }}", 1620, -240)
 st1 = http(w, "Statut : notifiée", "POST", f"={{{{ {C}.api }}}}/alertes/{{{{ $('Trier les alertes').item.json.id }}}}/statut",
-           "={{ JSON.stringify({ statut: 'notifiee', note: 'usine et autorités prévenues' }) }}", 960, -160)
+           "={{ JSON.stringify({ statut: 'notifiee', note: 'usine et autorités prévenues ; aucun bateau libre' }) }}", 1180, -80)
 # zone à protéger → bateau
 ok = if_(w, "Rideau autorisé ?", "={{ $json.rideau_autorise && $json.bateau !== null }}", "true", None, "boolean", 520, 60)
 bat = http(w, "Envoyer le bateau", "POST", f"={{{{ {C}.api }}}}/bateaux/{{{{ $json.bateau.id }}}}",
@@ -336,11 +353,11 @@ autre = http(w, "Informer l'équipe", "POST", f"={{{{ {C}.api }}}}/notifier",
 st4 = http(w, "Statut : notifiée (autres)", "POST", f"={{{{ {C}.api }}}}/alertes/{{{{ $('Trier les alertes').item.json.id }}}}/statut",
            "={{ JSON.stringify({ statut: 'notifiee' }) }}", 740, 480)
 w.chain(wh, cf, tri, sw)
-w.link(sw, usine, 0); w.chain(usine, auto, st1)
+w.link(sw, usine, 0); w.chain(usine, auto, okb); w.link(okb, batr, 0); w.link(okb, st1, 1); w.chain(batr, eqr, st1b)
 w.link(sw, ok, 1); w.link(ok, bat, 0); w.link(ok, nobat, 1); w.chain(bat, equip, st2)
 w.link(sw, dem, 2); w.chain(dem, instm, st3)
 w.link(sw, autre, 3); w.link(autre, st4)
-w.save("05_agent_alertes.json", "## Agent Alertes\nRejet détecté → usine GCT + autorités (preuve horodatée).\nZone à protéger → bateau libre le plus proche, SEULEMENT si l'herbier est sain ou très peu atteint ; sinon l'équipe est prévenue.\nInfection critique → demande d'expertise rédigée par le LLM, envoyée à l'INSTM (transplantation, jamais d'arrachage).\nAutres (dégradation, stress thermique, amélioration) → équipe.")
+w.save("05_agent_alertes.json", "## Agent Alertes\nRejet détecté → usine GCT + autorités (preuve horodatée) + bateau libre le plus proche qui contient le panache avec son rideau.\nZone à protéger → bateau libre le plus proche, SEULEMENT si l'herbier est sain ou très peu atteint ; sinon l'équipe est prévenue.\nInfection critique → demande d'expertise rédigée par le LLM, envoyée à l'INSTM (transplantation, jamais d'arrachage).\nAutres (dégradation, stress thermique, amélioration) → équipe.")
 
 # =============================================================== 6. Check-up
 w = WF("PG · Agent Check-up (30 jours et rapport mensuel)", "checkup")

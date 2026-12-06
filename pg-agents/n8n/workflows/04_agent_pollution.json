@@ -1,4 +1,5 @@
 {
+ "id": "pgAgent04Polluti",
  "name": "PG · Agent Pollution (phosphogypse : satellite, bouée)",
  "nodes": [
   {
@@ -73,7 +74,7 @@
      },
      "conditions": [
       {
-       "id": "3ad1b51e-8f85-4fef-9eff-9b637cdef9c1",
+       "id": "fe8453a8-f33f-4660-bd37-3fbac0adbcd5",
        "leftValue": "={{ $json.suspicion }}",
        "operator": {
         "type": "boolean",

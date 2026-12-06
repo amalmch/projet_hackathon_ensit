@@ -71,7 +71,7 @@ def summary_fr(zone: dict, a: dict, comp: dict | None, sst: float | None) -> str
     """Texte court et factuel ; l'agent n8n peut l'enrichir avec un LLM."""
     e = a["especes"]
     s = (f"Zone {zone['nom']} : posidonie {e['posidonie']['couverture']*100:.0f} %, cymodocée {e['cymodocee']['couverture']*100:.0f} %, "
-         f"fond nu {a['fond_nu']*100:.0f} %. Nécrose {a['necrose']*100:.0f} % ({a['gravite'] or 'non mesurable'}).")
+         f"fond nu {a['fond_nu']*100:.0f} %. Brunissement (indice couleur) {a['necrose']*100:.0f} %.")
     if a["indice_sante"] is not None:
         s += f" Part de posidonie dans l'herbier : {a['indice_sante']*100:.0f} %."
     if comp:

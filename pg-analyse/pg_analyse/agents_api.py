@@ -370,3 +370,55 @@ def experiences_synthese(campagne: str | None = None):
                 ligne[m + "_ecart_type"] = round(st.stdev(v), 4) if len(v) > 1 else 0.0
         out.append(ligne)
     return sorted(out, key=lambda l: -l.get("map50_95", 0))
+
+
+# ------------------------------------------------------------------ images satellite (Sentinel-2, Copernicus)
+EVAL_RGB = """//VERSION=3
+function setup(){return{input:["B02","B03","B04"],output:{bands:3}}}
+function evaluatePixel(s){return [2.8*s.B04,2.8*s.B03,2.8*s.B02]}"""
+# Turbidité : réflectance rouge (B04) sur l'eau seulement, en fausses couleurs (bleu = eau claire, jaune/blanc = eau chargée)
+EVAL_TURB = """//VERSION=3
+function setup(){return{input:["B02","B03","B04","SCL"],output:{bands:3}}}
+function evaluatePixel(s){
+  if(s.SCL!=6){return [0.35*2.5*s.B04,0.35*2.5*s.B03,0.35*2.5*s.B02]}
+  var t=Math.min(1,Math.max(0,(s.B04-0.01)/0.07));
+  return t<0.5?[0,0.25+t,0.6+0.4*t]:[1.6*(t-0.5)+0.2,1,1-1.6*(t-0.5)]}"""
+
+
+def _cdse_token():
+    return _http_json("https://identity.dataspace.copernicus.eu/auth/realms/CDSE/protocol/openid-connect/token",
+                      {"grant_type": "client_credentials", "client_id": os.getenv("CDSE_CLIENT_ID"),
+                       "client_secret": os.getenv("CDSE_CLIENT_SECRET")}, form=True)["access_token"]
+
+
+@router.get("/satellite/info")
+def satellite_info():
+    reel = bool(os.getenv("CDSE_CLIENT_ID") and os.getenv("CDSE_CLIENT_SECRET")) and os.getenv("PG_SAT_DEMO") != "1"
+    return {"mode": "sentinel-2" if reel else "demo",
+            "explication": "Images Sentinel-2 L2A récentes (Copernicus)" if reel else
+            "Pas d'identifiants Copernicus (ou PG_SAT_DEMO=1) : la plateforme montre l'image satellite de fond (Esri) et un panache simulé."}
+
+
+@router.get("/satellite/image")
+def satellite_image(couche: str = "rgb", lat: float = 33.93, lon: float = 10.112, km: float = 6.0, jours: int = 20):
+    """PNG Sentinel-2 (couleurs vraies ou turbidité) autour d'un point. 404 en mode démo (la plateforme se replie sur Esri)."""
+    from fastapi.responses import Response
+    if not satellite_info()["mode"] == "sentinel-2":
+        raise HTTPException(404, "mode démo : pas d'identifiants Copernicus")
+    fin = datetime.now(timezone.utc)
+    debut = fin - timedelta(days=jours)
+    corps = {"input": {"bounds": {"bbox": _bbox(lat, lon, km * 500), "properties": {"crs": "http://www.opengis.net/def/crs/OGC/1.3/CRS84"}},
+                       "data": [{"type": "sentinel-2-l2a", "dataFilter": {"timeRange": {
+                           "from": debut.isoformat(timespec="seconds").replace("+00:00", "Z"),
+                           "to": fin.isoformat(timespec="seconds").replace("+00:00", "Z")},
+                           "mosaickingOrder": "leastCC", "maxCloudCoverage": 50}}]},
+             "output": {"width": 640, "height": 640, "responses": [{"identifier": "default", "format": {"type": "image/png"}}]},
+             "evalscript": EVAL_TURB if couche == "turbidite" else EVAL_RGB}
+    try:
+        req = urllib.request.Request("https://sh.dataspace.copernicus.eu/api/v1/process", data=json.dumps(corps).encode(),
+                                     headers={"Authorization": f"Bearer {_cdse_token()}", "Content-Type": "application/json",
+                                              "Accept": "image/png"}, method="POST")
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return Response(r.read(), media_type="image/png")
+    except Exception as e:
+        raise HTTPException(502, f"Copernicus injoignable : {type(e).__name__}: {e}")

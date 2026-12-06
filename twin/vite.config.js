@@ -21,6 +21,12 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (p) => p.replace(/^\/pg/, ""),
       },
+      // État de n8n (pastille « Agents IA »)
+      "/sante-n8n": {
+        target: "http://127.0.0.1:5678",
+        changeOrigin: true,
+        rewrite: () => "/healthz",
+      },
       // Webhooks des agents n8n
       "/n8n": {
         target: "http://127.0.0.1:5678",
