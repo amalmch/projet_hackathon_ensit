@@ -1,4 +1,4 @@
-# PosidoniaGuard · Jumeau 3D & Cartographie Géolocalisée (Golfe de Gabès)
+# HCHICHA · Jumeau 3D & Cartographie Géolocalisée (Golfe de Gabès)
 
 Système temps réel pour la surveillance des herbiers de *Posidonia oceanica* dans le golfe de Gabès (`lon 10.05..10.25`, `lat 33.85..34.05`), la détection des zones touchées par la pollution industrielle (phosphogypse, efflorescences de *Karenia selliformis*, hydrocarbures, chalutage), l'enregistrement géolocalisé des plantes détectées et la validation humaine des missions d'épandage ciblées (avec barrière de sécurité sur les herbiers sains).
 
