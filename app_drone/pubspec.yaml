@@ -1,0 +1,29 @@
+name: posidonia_drone
+description: "PosidoniaGuard · application du drone (téléphone Android) : détection posidonie / cymodocée, missions, mesures embarquées."
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # Plugin officiel Ultralytics (LiteRT, GPU avec repli CPU). Demande Flutter 3.47 ou plus récent (flutter upgrade).
+  ultralytics_yolo: ^0.8.1
+  http: ">=1.2.0 <2.0.0"
+  geolocator: ">=12.0.0 <15.0.0"
+  image_picker: ">=1.1.0 <2.0.0"
+  shared_preferences: ">=2.2.0 <3.0.0"
+  path_provider: ">=2.1.0 <3.0.0"
+  share_plus: ">=10.0.0 <12.0.0"
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/models/
+    - assets/bench/

@@ -24,3 +24,8 @@ Thumbs.db
 pg-analyse/data/
 *.sqlite
 yolo/sorties/
+
+# Application Flutter : fichiers générés
+app_drone/build/
+app_drone/.dart_tool/
+app_drone/android/.gradle/
