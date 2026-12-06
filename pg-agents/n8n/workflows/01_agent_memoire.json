@@ -21,7 +21,7 @@
   },
   {
    "parameters": {
-    "jsCode": "// Adresses des services : à modifier ici si besoin (aucun secret).\nconst conf = {\"api\": \"http://localhost:8100\", \"n8n\": \"http://localhost:5678\"};\nconst entree = $input.first().json;\n// Webhook : les données sont dans body ; déclencheur horaire : objet vide.\nreturn [{ json: { ...conf, entree: entree.body ?? {}, declencheur: entree.body ? 'webhook' : 'horaire' } }];"
+    "jsCode": "// Adresses des services : à modifier ici si besoin (aucun secret).\nconst conf = {\"api\": \"http://127.0.0.1:8100\", \"n8n\": \"http://127.0.0.1:5678\"};\nconst entree = $input.first().json;\n// Webhook : les données sont dans body ; déclencheur horaire : objet vide.\nreturn [{ json: { ...conf, entree: entree.body ?? {}, declencheur: entree.body ? 'webhook' : 'horaire' } }];"
    },
    "id": "d7118b2f-c8bb-5dd0-82ff-960729a0b78a",
    "name": "Config",

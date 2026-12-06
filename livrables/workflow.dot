@@ -1,0 +1,43 @@
+digraph G {
+  rankdir=TB; bgcolor="white"; fontname="Helvetica"; nodesep=0.3; ranksep=0.6; newrank=true; splines=spline;
+  node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10, color="#0b3d2c", fillcolor="#e8f5ee"];
+  edge [color="#445566", fontname="Helvetica", fontsize=8, arrowsize=0.7];
+  labelloc=t; label="PosidoniaGuard · workflow des 7 agents IA (n8n)\n"; fontsize=15;
+
+  drone [label="Drone + téléphone\nYOLO 1 espèce · YOLO 2 état (TFLite INT8)"];
+  sat   [label="Satellite Sentinel-2\nturbidité (CDSE)"];
+  plat  [label="Plateforme web\njumeau 3D · carte GPS"];
+  cron  [label="Horloge\ntous les 30 jours"];
+  {rank=same; plat; drone; sat; cron}
+
+  api [label="API d'analyse (FastAPI :8100)\nTransformer de gravité · indice de couverture · détection de panache\nmémoire des zones (SQLite) · règles d'alerte", fillcolor="#cfe9ea", penwidth=1.8, fontsize=11];
+
+  subgraph cluster_ag { label="Agents n8n · webhooks /webhook/pg-…"; style="rounded,filled"; fillcolor="#f6fbf8"; color="#1f9d63"; fontsize=11;
+    mem [label="1 · Mémoire\nquestions en langage naturel"];
+    ana [label="3 · Analyse\nrésume chaque passage"];
+    ale [label="5 · Alertes\ntrie, assigne les bateaux à rideau"];
+    pol [label="4 · Pollution\nsatellite → confirmation"];
+    chk [label="6 · Check-up\nzones jaunes/rouges, rapport mensuel"];
+    mis [label="2 · Mission\nplanifie la tournée du drone"];
+    exp [label="7 · Expériences (P6)\nconfigs × graines → ablation, Pareto"];
+    {rank=same; mem; ana; ale; pol}
+    {rank=same; chk; mis; exp}
+    mem -> chk [style=invis]; ale -> mis [style=invis]; pol -> exp [style=invis];
+  }
+  llm [label="LLM Groq → Gemini → OpenRouter\n(repli : texte fixe)", fillcolor="#fff4dc", color="#b07a00"];
+  tg  [label="Telegram\nusine · autorités · bateaux · INSTM · équipe", fillcolor="#fde8e8", color="#aa3333"];
+  boat[label="Bateau à rideau\nconfinement du panache", fillcolor="#fde8e8", color="#aa3333"];
+  run [label="Runner P6 (:8200)\nentraînements YOLO", fillcolor="#eef0ff", color="#444477"];
+  {rank=same; llm; tg; boat; run}
+
+  drone -> api [label=" photo + détections"];
+  plat -> api [label=" scénarios"];
+  sat -> pol; cron -> chk; plat -> mem [label=" question", constraint=false];
+  api -> ana [label=" passage"]; api -> ale [label=" alerte / rejet"]; api -> mem [dir=back, label=" données"];
+  pol -> mis [constraint=false]; chk -> mis [constraint=false]; mis -> drone [label=" points GPS", constraint=false, style=bold, color="#1f9d63"];
+  ana -> ale [constraint=false];
+  ana -> tg; ale -> tg; chk -> tg [constraint=false];
+  ale -> boat;
+  {mem ana chk exp} -> llm [style=dashed, color="#b07a00"];
+  exp -> run [dir=both];
+}

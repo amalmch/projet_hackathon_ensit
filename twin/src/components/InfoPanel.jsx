@@ -84,6 +84,7 @@ function ZoneCard({ zone, onBack, onSendDrone, onFocus, onUpload, enCours }) {
             <dt>Niveau</dt><dd><Pill n={n} /></dd>
             <dt title="Part de pixels brunis (indice couleur, indicatif). Le niveau vient du YOLO état + Transformer.">Brunissement (couleur)</dt><dd>{fmt(d.necrose * 100, 1)} %</dd>
             {pire.length > 0 && (<><dt>Herbes infectées</dt><dd>{pire.join(" ; ")}</dd></>)}
+            {d.infection_methode && (<><dt>Mesure de gravité</dt><dd>{d.infection_methode === "transformer" ? "Transformer SegFormer (entraîné)" : "repli couleur"}</dd></>)}
             <dt>Évolution (30 j)</dt><dd><Evol v={d.evolution_pct} /> {d.tendance ? `(${d.tendance})` : "(premier passage)"}</dd>
             <dt>Température</dt><dd>{d.sst != null ? `${fmt(d.sst, 1)} °C` : "—"}</dd>
             <dt>Dernier passage</dt><dd>{heure(d.t)} · {d.n_passages} passage(s)</dd>
@@ -184,7 +185,7 @@ function Memoire({ zones, onSelect, onVoirCarte }) {
               <p className="memo-coord">{z.lat.toFixed(6)}° N, {z.lon.toFixed(6)}° E</p>
               <p><b>Statut :</b> {NIVEAUX[n].label}</p>
               {d && d.couverture >= 0.03 && <p><b>Espèce :</b> {espece(d)} · couverture {fmt(d.couverture * 100)} %</p>}
-              {d?.infection_details?.filter(Boolean).length > 0 && <p><b>Transformer :</b> {d.infection_details.filter(Boolean).join(" ; ")}</p>}
+              {d?.infection_details?.filter(Boolean).length > 0 && <p><b>Transformer :</b> {d.infection_details.filter(Boolean).join(" ; ")}{d.infection_methode && <span className="muted-line"> · mesure : {d.infection_methode === "transformer" ? "SegFormer entraîné" : d.infection_methode}</span>}</p>}
               <p><b>Dernier passage :</b> {d ? `${jour(d.t)} · ${d.n_passages} passage(s)` : "aucun"}{d?.evolution_pct != null && d.n_passages > 1 ? ` · évolution ${d.evolution_pct > 0 ? "+" : ""}${d.evolution_pct} %` : ""}</p>
               {z.origine === "historique" && <p className="memo-note">{z.note || "Ancienne zone d'herbier"}</p>}
               <div className="row">

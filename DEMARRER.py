@@ -211,7 +211,8 @@ def services(args) -> list[Service]:
     uv = [PY, "-m", "uvicorn"]
     s = [
         Service("API d'analyse", 8100, uv + ["pg_analyse.api:app", "--host", "0.0.0.0", "--port", "8100"],
-                RACINE / "pg-analyse", "http://127.0.0.1:8100/sante", 90),
+                RACINE / "pg-analyse", "http://127.0.0.1:8100/sante", 90,
+                env={"PG_N8N_URL": os.environ.get("PG_N8N_URL", "http://127.0.0.1:5678/webhook")}),
         Service("Runner P6", 8200, uv + ["pg_experiences.runner:app", "--host", "0.0.0.0", "--port", "8200"],
                 RACINE / "pg-analyse", "http://127.0.0.1:8200/docs", 60),
         Service("Jumeau", 8000, uv + ["backend.main:app", "--host", "0.0.0.0", "--port", "8000"],

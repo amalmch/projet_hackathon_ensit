@@ -27,7 +27,13 @@ def get_severity():
     global _severity
     if _severity is None:
         from pg_severity.infer import SeverityTransformer
-        _severity = SeverityTransformer(os.getenv("PG_SEVERITY_MODEL") or None)
+        chemin = os.getenv("PG_SEVERITY_MODEL")
+        if not chemin:                                      # modèle livré avec le dépôt : utilisé par défaut
+            defaut = Path(__file__).resolve().parent.parent / "models" / "gravite"
+            chemin = str(defaut) if (defaut / "config.json").exists() else None
+        if chemin and chemin.lower() in ("couleur", "aucun", "0"):
+            chemin = None
+        _severity = SeverityTransformer(chemin)
     return _severity
 
 

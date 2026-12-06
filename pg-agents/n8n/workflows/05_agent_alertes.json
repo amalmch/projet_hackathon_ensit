@@ -20,7 +20,7 @@
   },
   {
    "parameters": {
-    "jsCode": "// Adresses des services : à modifier ici si besoin (aucun secret).\nconst conf = {\"api\": \"http://localhost:8100\", \"n8n\": \"http://localhost:5678\"};\nconst entree = $input.first().json;\n// Webhook : les données sont dans body ; déclencheur horaire : objet vide.\nreturn [{ json: { ...conf, entree: entree.body ?? {}, declencheur: entree.body ? 'webhook' : 'horaire' } }];"
+    "jsCode": "// Adresses des services : à modifier ici si besoin (aucun secret).\nconst conf = {\"api\": \"http://127.0.0.1:8100\", \"n8n\": \"http://127.0.0.1:5678\"};\nconst entree = $input.first().json;\n// Webhook : les données sont dans body ; déclencheur horaire : objet vide.\nreturn [{ json: { ...conf, entree: entree.body ?? {}, declencheur: entree.body ? 'webhook' : 'horaire' } }];"
    },
    "id": "4c820e2d-8982-5048-8551-3700b71ce2ef",
    "name": "Config",
@@ -57,7 +57,7 @@
         },
         "conditions": [
          {
-          "id": "a8676d49-695d-4bdc-b8d2-e8f49f932b91",
+          "id": "471f0449-384e-4a94-b476-02c31059f3e3",
           "leftValue": "={{ $json.type }}",
           "operator": {
            "type": "string",
@@ -80,7 +80,7 @@
         },
         "conditions": [
          {
-          "id": "ea761efa-5f03-4987-b88b-7819a74b6fc7",
+          "id": "e87cc5d6-1a32-4193-9447-b3cecbea108b",
           "leftValue": "={{ $json.type }}",
           "operator": {
            "type": "string",
@@ -103,7 +103,7 @@
         },
         "conditions": [
          {
-          "id": "fa436463-5d1c-4a1e-9749-fd0d964fd0df",
+          "id": "2916f33d-f743-4e89-b507-44145f544649",
           "leftValue": "={{ $json.type }}",
           "operator": {
            "type": "string",
@@ -183,7 +183,7 @@
      },
      "conditions": [
       {
-       "id": "6960c567-ea7e-419a-ae00-2717738b760b",
+       "id": "724c4bbb-7889-4d90-afda-7a216c038c4e",
        "leftValue": "={{ $('Trier les alertes').item.json.bateau !== null }}",
        "operator": {
         "type": "boolean",
@@ -295,7 +295,7 @@
      },
      "conditions": [
       {
-       "id": "e73f13d7-dbb0-4131-99ea-2613794c32a7",
+       "id": "ff19259b-35a7-4239-baee-5ad407df151a",
        "leftValue": "={{ $json.rideau_autorise && $json.bateau !== null }}",
        "operator": {
         "type": "boolean",

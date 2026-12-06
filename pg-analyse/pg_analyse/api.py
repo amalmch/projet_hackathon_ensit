@@ -68,7 +68,13 @@ def demo():
 def sante():
     cles = {k: bool(os.getenv(k)) for k in ("GROQ_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "TELEGRAM_BOT_TOKEN",
                                              "CDSE_CLIENT_ID", "PG_N8N_URL")}
-    return {"ok": True, "modele": MODEL or "aucun (détections à fournir en JSON)", "zones": len(STORE.zones()), "configuration": cles}
+    try:
+        from .pipeline import get_severity
+        grav = get_severity().mode
+    except Exception as e:
+        grav = f"indisponible ({type(e).__name__})"
+    return {"ok": True, "modele": MODEL or "aucun (détections à fournir en JSON)", "zones": len(STORE.zones()),
+            "gravite": grav, "configuration": cles}
 
 
 @app.post("/analyse")
@@ -107,7 +113,8 @@ def zones():
             "infection_pire": (last["analyse"].get("infection") or {}).get("pire_niveau"),
             "infection_details": [d.get("affichage") for d in (last["analyse"].get("infection") or {}).get("details", [])],
             "recolonisation": bool((last["comparaison"] or {}).get("recolonisation_cymodocee")),
-            "sante_evaluee": bool(last["analyse"].get("infection"))}))
+            "sante_evaluee": bool(last["analyse"].get("infection")),
+            "infection_methode": (last["analyse"].get("infection") or {}).get("methode")}))
     return out
 
 

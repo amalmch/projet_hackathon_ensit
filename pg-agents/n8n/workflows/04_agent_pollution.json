@@ -40,7 +40,7 @@
   },
   {
    "parameters": {
-    "jsCode": "// Adresses des services : à modifier ici si besoin (aucun secret).\nconst conf = {\"api\": \"http://localhost:8100\", \"n8n\": \"http://localhost:5678\", \"emissaire_lat\": 33.93, \"emissaire_lon\": 10.112};\nconst entree = $input.first().json;\n// Webhook : les données sont dans body ; déclencheur horaire : objet vide.\nreturn [{ json: { ...conf, entree: entree.body ?? {}, declencheur: entree.body ? 'webhook' : 'horaire' } }];"
+    "jsCode": "// Adresses des services : à modifier ici si besoin (aucun secret).\nconst conf = {\"api\": \"http://127.0.0.1:8100\", \"n8n\": \"http://127.0.0.1:5678\", \"emissaire_lat\": 33.93, \"emissaire_lon\": 10.112};\nconst entree = $input.first().json;\n// Webhook : les données sont dans body ; déclencheur horaire : objet vide.\nreturn [{ json: { ...conf, entree: entree.body ?? {}, declencheur: entree.body ? 'webhook' : 'horaire' } }];"
    },
    "id": "c6eec3aa-38a9-53d3-a3d0-caa06c68423c",
    "name": "Config",
@@ -74,7 +74,7 @@
      },
      "conditions": [
       {
-       "id": "fe8453a8-f33f-4660-bd37-3fbac0adbcd5",
+       "id": "0b8e9cb0-f657-4f93-ba6d-f2f889effcf5",
        "leftValue": "={{ $json.suspicion }}",
        "operator": {
         "type": "boolean",

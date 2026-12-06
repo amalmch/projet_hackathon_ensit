@@ -1,0 +1,108 @@
+{
+ "points": [
+  {
+   "nom": "pytorch_fp32",
+   "map50_95": 0.4582,
+   "taille_mo": 19.18,
+   "latence_ms": 186.0,
+   "p95_ms": 234.2,
+   "source_latence": "processeur de développement",
+   "puissance_w": null,
+   "energie_j_image": null,
+   "fps_par_w": null
+  },
+  {
+   "nom": "onnx_fp32",
+   "map50_95": 0.4594,
+   "taille_mo": 37.93,
+   "latence_ms": 209.6,
+   "p95_ms": 269.4,
+   "source_latence": "processeur de développement",
+   "puissance_w": null,
+   "energie_j_image": null,
+   "fps_par_w": null
+  },
+  {
+   "nom": "onnx_int8",
+   "map50_95": 0.4493,
+   "taille_mo": 10.21,
+   "latence_ms": 95.0,
+   "p95_ms": 108.2,
+   "source_latence": "processeur de développement",
+   "puissance_w": null,
+   "energie_j_image": null,
+   "fps_par_w": null
+  },
+  {
+   "nom": "tflite_fp32",
+   "map50_95": 0.4594,
+   "taille_mo": 37.95,
+   "latence_ms": 257.8,
+   "p95_ms": 279.5,
+   "source_latence": "processeur de développement",
+   "puissance_w": null,
+   "energie_j_image": null,
+   "fps_par_w": null
+  },
+  {
+   "nom": "tflite_int8",
+   "map50_95": 0.4538,
+   "taille_mo": 10.18,
+   "latence_ms": 64.6,
+   "p95_ms": 82.4,
+   "source_latence": "processeur de développement",
+   "puissance_w": null,
+   "energie_j_image": null,
+   "fps_par_w": null
+  },
+  {
+   "nom": "sahi_320_chev20",
+   "map50_95": 0.0437,
+   "latence_ms": 2547.8,
+   "p95_ms": 2953.5,
+   "source_latence": "processeur de développement",
+   "puissance_w": null,
+   "energie_j_image": null,
+   "taille_mo": null,
+   "fps_par_w": null
+  },
+  {
+   "nom": "sahi_416_chev25",
+   "map50_95": 0.1309,
+   "latence_ms": 1247.5,
+   "p95_ms": 1431.4,
+   "source_latence": "processeur de développement",
+   "puissance_w": null,
+   "energie_j_image": null,
+   "taille_mo": null,
+   "fps_par_w": null
+  },
+  {
+   "nom": "sahi_320_seul",
+   "map50_95": 0.0236,
+   "latence_ms": 2253.3,
+   "p95_ms": 2746.0,
+   "source_latence": "processeur de développement",
+   "puissance_w": null,
+   "energie_j_image": null,
+   "taille_mo": null,
+   "fps_par_w": null
+  },
+  {
+   "nom": "sahi_hybride_320",
+   "map50_95": 0.4289,
+   "latence_ms": 2230.9,
+   "p95_ms": 2533.3,
+   "source_latence": "processeur de développement",
+   "puissance_w": null,
+   "energie_j_image": null,
+   "taille_mo": null,
+   "fps_par_w": null
+  }
+ ],
+ "front_de_pareto": [
+  "tflite_int8",
+  "pytorch_fp32",
+  "onnx_fp32"
+ ]
+}

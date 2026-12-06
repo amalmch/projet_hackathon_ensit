@@ -1,0 +1,87 @@
+{
+ "modele": "yolo11s (entraîné par Chaima, 40 époques sur GPU)",
+ "graine": 42,
+ "epoques_demandees": 40,
+ "fraction": 1.0,
+ "duree_entrainement_min": 60.2,
+ "appareil_entrainement": "GPU",
+ "controle_dataset": {
+  "train": {
+   "images": 4488,
+   "fichiers_polygones": 4468,
+   "fichiers_boites": 0,
+   "fichiers_melanges": 0,
+   "fichiers_vides_ou_absents": 20,
+   "lignes_invalides": 8,
+   "objets": {
+    "cymodocee": 7265,
+    "posidonie": 5603
+   }
+  },
+  "val": {
+   "images": 494,
+   "fichiers_polygones": 493,
+   "fichiers_boites": 0,
+   "fichiers_melanges": 0,
+   "fichiers_vides_ou_absents": 1,
+   "lignes_invalides": 1,
+   "objets": {
+    "cymodocee": 675,
+    "posidonie": 716
+   }
+  },
+  "test": {
+   "images": 413,
+   "fichiers_polygones": 413,
+   "fichiers_boites": 0,
+   "fichiers_melanges": 0,
+   "fichiers_vides_ou_absents": 0,
+   "lignes_invalides": 1,
+   "objets": {
+    "cymodocee": 302,
+    "posidonie": 747
+   }
+  }
+ },
+ "appareil": "cpu",
+ "parametres_M": 9.43,
+ "gflops_640": 21.7,
+ "test_ultralytics": {
+  "precision": 0.6795,
+  "rappel": 0.6114,
+  "map50": 0.6624,
+  "map50_95": 0.4582,
+  "par_classe": {
+   "cymodocee": {
+    "precision": 0.6089,
+    "rappel": 0.5132,
+    "map50": 0.5433,
+    "map50_95": 0.382
+   },
+   "posidonie": {
+    "precision": 0.7501,
+    "rappel": 0.7095,
+    "map50": 0.7814,
+    "map50_95": 0.5343
+   }
+  }
+ },
+ "test_coco": {
+  "map50_95": 0.4593,
+  "map50": 0.6561,
+  "map_petits": 0.0137,
+  "rappel_100": 0.665,
+  "par_classe": {
+   "cymodocee": {
+    "map50_95": 0.3786,
+    "map50": 0.5368
+   },
+   "posidonie": {
+    "map50_95": 0.54,
+    "map50": 0.7753
+   }
+  }
+ },
+ "n_images_test": 413,
+ "n_objets_test": 1049
+}

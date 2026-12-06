@@ -11,9 +11,9 @@ import json
 import uuid
 from pathlib import Path
 
-API = "http://localhost:8100"
-N8N = "http://localhost:5678"
-RUNNER = "http://localhost:8200"
+API = "http://127.0.0.1:8100"   # pas « localhost » : sous Windows, Node le résout en ::1 (IPv6) alors que l'API écoute en IPv4
+N8N = "http://127.0.0.1:5678"
+RUNNER = "http://127.0.0.1:8200"
 OUT = Path(__file__).parent / "n8n" / "workflows"
 NS = uuid.UUID("6f1c2b6e-1f3a-4c55-9d1e-7a1b2c3d4e5f")
 

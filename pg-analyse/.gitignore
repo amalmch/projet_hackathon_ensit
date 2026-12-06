@@ -1,9 +1,11 @@
 data/
 data_test/
 data_test_sev/
-models/
 results/
 __pycache__/
 data_demo/
-models/
 .env
+# modèles produits localement ignorés, sauf le Transformer de gravité livré
+models/*
+!models/gravite/
+!models/evaluation_gravite.json

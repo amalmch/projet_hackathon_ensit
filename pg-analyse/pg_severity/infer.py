@@ -22,9 +22,16 @@ INFECTED = {"infecte", "infecté", "infected", "malade", "1", 1, True}
 class SeverityTransformer:
     def __init__(self, model_path: str | None = None, size: int = 256):
         self.size, self.model = size, None
+        self.erreur = None
         if model_path:
-            from .model import load
-            self.model = load(model_path)
+            try:
+                from .model import load
+                self.model = load(model_path)
+                cfg = getattr(self.model, "config", None)
+                self.size = int(getattr(cfg, "pg_taille_entree", size) or size)
+            except Exception as e:      # torch / transformers absents, dossier introuvable : la plateforme continue
+                self.erreur = f"{type(e).__name__}: {str(e)[:120]}"
+                print(f"[gravité] Transformer non chargé ({self.erreur}) : repli sur la mesure couleur")
 
     @property
     def mode(self) -> str:

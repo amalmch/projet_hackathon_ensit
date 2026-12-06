@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -66,6 +67,9 @@ def _rows(q, args=()):
 def _http_json(url, body=None, headers=None, timeout=25, form=False):
     data = None
     h = dict(headers or {})
+    # Sans User-Agent, Groq (derrière Cloudflare) refuse Python-urllib : 403 « error code: 1010 »
+    h.setdefault("User-Agent", "PosidoniaGuard/1.0 (+https://github.com/amalmch/projet_hackathon_ensit)")
+    h.setdefault("Accept", "application/json")
     if body is not None:
         if form:
             data = urllib.parse.urlencode(body).encode()
@@ -130,7 +134,7 @@ def rediger(prompt: str, secours: str, max_tokens: int = 350) -> dict:
     essais = []
     fournisseurs = [
         ("groq", os.getenv("GROQ_API_KEY"), lambda k: _openai_compat("https://api.groq.com/openai/v1", k,
-                                                                      os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"), SYSTEME, prompt, max_tokens)),
+                                                                      os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"), SYSTEME, prompt, max_tokens)),
         ("gemini", os.getenv("GEMINI_API_KEY"), lambda k: _gemini(k, os.getenv("GEMINI_MODEL", "gemini-flash-latest"), SYSTEME, prompt, max_tokens)),
         ("openrouter", os.getenv("OPENROUTER_API_KEY"), lambda k: _openai_compat("https://openrouter.ai/api/v1", k,
                                                                                   os.getenv("OPENROUTER_MODEL", "meta-llama/llama-3.3-70b-instruct:free"), SYSTEME, prompt, max_tokens)),
@@ -142,8 +146,14 @@ def rediger(prompt: str, secours: str, max_tokens: int = 350) -> dict:
             txt = call(key)
             if txt:
                 return {"texte": txt, "source": nom, "essais": essais}
-        except Exception as e:  # réseau, quota, modèle retiré…
-            essais.append(f"{nom}: {type(e).__name__}")
+        except urllib.error.HTTPError as e:  # clé refusée (401), modèle retiré (400/404), quota (429)…
+            try:
+                detail = e.read().decode("utf-8", "replace")[:160]
+            except Exception:
+                detail = ""
+            essais.append(f"{nom}: HTTP {e.code} {detail}")
+        except Exception as e:  # réseau…
+            essais.append(f"{nom}: {type(e).__name__} {str(e)[:120]}")
     return {"texte": secours, "source": "modele_de_secours", "essais": essais}
 
 

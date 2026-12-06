@@ -7,7 +7,8 @@ projet_hackathon_ensit/
   pg-analyse/   API d'analyse (Firas, port 8100) : YOLO → Transformer de gravité, mémoire des zones, alertes, routes des agents
   pg-agents/    les 7 agents n8n (port 5678), tests, intégration téléphone / bouée ESP32
   yolo/         entraînement, SAHI, quantification (GreenAI_YOLO)
-  DEMARRER.ps1  lance les 5 services d'un coup
+  DEMARRER.py   lance les 5 services d'un coup (une seule fenêtre, journaux dans logs/)
+  livrables/    rapport PDF, modèles, prédictions COCO, indice de couverture, Pareto, schéma des agents
 ```
 
 ## Première installation (une fois, ~15 min)
@@ -23,7 +24,7 @@ powershell -ExecutionPolicy Bypass -File scripts\installer_agents.ps1           
 ## Démarrer (chaque fois)
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File DEMARRER.ps1
+python DEMARRER.py            (première fois ou agents modifiés : python DEMARRER.py --agents)
 ```
 
 Cinq fenêtres s'ouvrent, puis le navigateur sur http://localhost:5173.

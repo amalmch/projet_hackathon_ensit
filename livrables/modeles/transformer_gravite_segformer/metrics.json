@@ -1,0 +1,193 @@
+{
+ "modele": "SegFormer-B0",
+ "pre_entraine": false,
+ "seed": 2,
+ "n_train": 360,
+ "n_val": 71,
+ "meilleur_miou": 0.6839,
+ "historique": [
+  {
+   "epoch": 1,
+   "loss": 0.7515,
+   "miou": 0.4077,
+   "iou_tissu_abime": 0.1989
+  },
+  {
+   "epoch": 2,
+   "loss": 0.6733,
+   "miou": 0.5893,
+   "iou_tissu_abime": 0.3868
+  },
+  {
+   "epoch": 3,
+   "loss": 0.6013,
+   "miou": 0.5216,
+   "iou_tissu_abime": 0.2863
+  },
+  {
+   "epoch": 4,
+   "loss": 0.8224,
+   "miou": 0.6032,
+   "iou_tissu_abime": 0.3782
+  },
+  {
+   "epoch": 5,
+   "loss": 0.3677,
+   "miou": 0.6465,
+   "iou_tissu_abime": 0.453
+  },
+  {
+   "epoch": 6,
+   "loss": 0.6377,
+   "miou": 0.5922,
+   "iou_tissu_abime": 0.3482
+  },
+  {
+   "epoch": 7,
+   "loss": 0.9098,
+   "miou": 0.6223,
+   "iou_tissu_abime": 0.3969
+  },
+  {
+   "epoch": 8,
+   "loss": 0.8326,
+   "miou": 0.666,
+   "iou_tissu_abime": 0.4713
+  },
+  {
+   "epoch": 9,
+   "loss": 0.6581,
+   "miou": 0.6449,
+   "iou_tissu_abime": 0.4434
+  },
+  {
+   "epoch": 10,
+   "loss": 0.436,
+   "miou": 0.6347,
+   "iou_tissu_abime": 0.4282
+  },
+  {
+   "epoch": 11,
+   "loss": 0.6682,
+   "miou": 0.5741,
+   "iou_tissu_abime": 0.3449
+  },
+  {
+   "epoch": 12,
+   "loss": 0.7238,
+   "miou": 0.656,
+   "iou_tissu_abime": 0.5115
+  },
+  {
+   "epoch": 13,
+   "loss": 0.5492,
+   "miou": 0.5433,
+   "iou_tissu_abime": 0.322
+  },
+  {
+   "epoch": 14,
+   "loss": 0.7826,
+   "miou": 0.5269,
+   "iou_tissu_abime": 0.2681
+  },
+  {
+   "epoch": 15,
+   "loss": 0.5727,
+   "miou": 0.6721,
+   "iou_tissu_abime": 0.4987
+  },
+  {
+   "epoch": 16,
+   "loss": 0.6226,
+   "miou": 0.6769,
+   "iou_tissu_abime": 0.4877
+  },
+  {
+   "epoch": 17,
+   "loss": 0.6963,
+   "miou": 0.678,
+   "iou_tissu_abime": 0.4899
+  },
+  {
+   "epoch": 18,
+   "loss": 0.691,
+   "miou": 0.6222,
+   "iou_tissu_abime": 0.4156
+  },
+  {
+   "epoch": 19,
+   "loss": 0.3865,
+   "miou": 0.6297,
+   "iou_tissu_abime": 0.401
+  },
+  {
+   "epoch": 20,
+   "loss": 0.4167,
+   "miou": 0.641,
+   "iou_tissu_abime": 0.4391
+  },
+  {
+   "epoch": 21,
+   "loss": 0.5806,
+   "miou": 0.6323,
+   "iou_tissu_abime": 0.4105
+  },
+  {
+   "epoch": 22,
+   "loss": 0.6449,
+   "miou": 0.6294,
+   "iou_tissu_abime": 0.409
+  },
+  {
+   "epoch": 23,
+   "loss": 0.9906,
+   "miou": 0.6026,
+   "iou_tissu_abime": 0.3422
+  },
+  {
+   "epoch": 24,
+   "loss": 0.6238,
+   "miou": 0.6467,
+   "iou_tissu_abime": 0.4454
+  },
+  {
+   "epoch": 25,
+   "loss": 0.5335,
+   "miou": 0.6218,
+   "iou_tissu_abime": 0.4225
+  },
+  {
+   "epoch": 26,
+   "loss": 0.4882,
+   "miou": 0.6334,
+   "iou_tissu_abime": 0.4049
+  },
+  {
+   "epoch": 27,
+   "loss": 0.5146,
+   "miou": 0.6526,
+   "iou_tissu_abime": 0.4478
+  },
+  {
+   "epoch": 28,
+   "loss": 0.4773,
+   "miou": 0.6839,
+   "iou_tissu_abime": 0.5159
+  },
+  {
+   "epoch": 29,
+   "loss": 0.6509,
+   "miou": 0.6101,
+   "iou_tissu_abime": 0.3068
+  },
+  {
+   "epoch": 30,
+   "loss": 0.4513,
+   "miou": 0.6704,
+   "iou_tissu_abime": 0.4742
+  }
+ ],
+ "parametres": 3714915,
+ "duree_s": 350.5,
+ "attention": "mIoU mesuré contre des pseudo-masques : valider sur des masques corrigés à la main."
+}

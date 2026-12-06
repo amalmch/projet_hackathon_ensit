@@ -1,0 +1,7 @@
+{"baseline_yolo11s_test": {"herbes_appariees": 1012, "erreurs_espece": 0, "taux_confusion": 0.0,
+  "cymodocee_manquee_fond": 0.0795, "posidonie_manquee_fond": 0.0174},
+ "test_mosaiques_mixtes": {"images": 76, "description": "2 tuiles cymodocée + 2 tuiles posidonie par image 640x640", "herbes_appariees": 880, "erreurs_espece": 1, "taux_confusion": 0.0012},
+ "test_noir_et_blanc": {"images": 413, "taux_confusion": 0.0010},
+ "fuite_train_test": {"images_test_avec_quasi_doublon_dans_train": 37, "sur": 413, "critere": "dHash 64 bits, distance <= 4",
+  "retirees_de_train": 54, "retirees_de_val": 12},
+ "composition": {"images_avec_les_deux_especes": 0, "train_images_cymodocee": 1680, "train_images_posidonie": 2788}}
