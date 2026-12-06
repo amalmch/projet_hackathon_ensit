@@ -1,0 +1,26 @@
+{
+  "_aide": "Chaque configuration = une ligne du tableau d'ablation. {seed}, {nom} et les clés de 'parametres' sont remplacés. Seules ces configurations peuvent être lancées (n8n envoie un NOM, jamais une commande).",
+  "parametres": {"data": "datasets/mergeddata/data.yaml", "epochs": 50, "imgsz": 640, "batch": 16},
+  "configs": {
+    "yolo11n_baseline": {
+      "description": "Baseline : YOLO11n, espèce seule",
+      "commande": "yolo detect train data={data} model=yolo11n.pt epochs={epochs} imgsz={imgsz} batch={batch} seed={seed} deterministic=True project=runs/p6 name={nom}_s{seed} exist_ok=True",
+      "resultats": "runs/p6/{nom}_s{seed}/results.csv"
+    },
+    "yolo11s_baseline": {
+      "description": "Baseline : YOLO11s, espèce seule",
+      "commande": "yolo detect train data={data} model=yolo11s.pt epochs={epochs} imgsz={imgsz} batch={batch} seed={seed} deterministic=True project=runs/p6 name={nom}_s{seed} exist_ok=True",
+      "resultats": "runs/p6/{nom}_s{seed}/results.csv"
+    },
+    "rtdetr_l_baseline": {
+      "description": "Baseline : RT-DETR-L (famille DETR)",
+      "commande": "yolo detect train data={data} model=rtdetr-l.pt epochs={epochs} imgsz={imgsz} batch={batch} seed={seed} deterministic=True project=runs/p6 name={nom}_s{seed} exist_ok=True",
+      "resultats": "runs/p6/{nom}_s{seed}/results.csv"
+    },
+    "yolo11n_sans_augmentation": {
+      "description": "Ablation : YOLO11n sans augmentation de couleur",
+      "commande": "yolo detect train data={data} model=yolo11n.pt epochs={epochs} imgsz={imgsz} batch={batch} seed={seed} hsv_h=0 hsv_s=0 hsv_v=0 deterministic=True project=runs/p6 name={nom}_s{seed} exist_ok=True",
+      "resultats": "runs/p6/{nom}_s{seed}/results.csv"
+    }
+  }
+}

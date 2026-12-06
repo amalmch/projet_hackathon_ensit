@@ -1,0 +1,233 @@
+{
+ "name": "PG · Agent Analyse (après chaque passage du drone)",
+ "nodes": [
+  {
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "pg-analyse",
+    "options": {}
+   },
+   "id": "7a29a99d-9d99-5662-b4da-acb878dba751",
+   "name": "Webhook pg-analyse",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    -400,
+    0
+   ],
+   "webhookId": "4eb2275b-74d8-5db9-bc06-45f547365580"
+  },
+  {
+   "parameters": {
+    "jsCode": "// Adresses des services : à modifier ici si besoin (aucun secret).\nconst conf = {\"api\": \"http://localhost:8100\", \"n8n\": \"http://localhost:5678\"};\nconst entree = $input.first().json;\n// Webhook : les données sont dans body ; déclencheur horaire : objet vide.\nreturn [{ json: { ...conf, entree: entree.body ?? {}, declencheur: entree.body ? 'webhook' : 'horaire' } }];"
+   },
+   "id": "f04a59fc-82b7-5c63-87ff-05b48b999f16",
+   "name": "Config",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    -180,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "const C = $('Config').first().json;\nconst r = C.entree;                         // résultat complet de POST /analyse, envoyé par l'API\nconst a = r.analyse || {}, inf = a.infection || {}, comp = r.comparaison || {};\nconst sp = a.especes || {};\nconst det = (inf.details || []).map(d => d.affichage || `${d.niveau} · ${(d.ratio_tissu_abime*100).toFixed(0)} %`);\nconst faits = [\n  `Zone : ${r.zone?.nom} (${(+r.lat).toFixed(5)}, ${(+r.lon).toFixed(5)})`,\n  `Posidonie ${((sp.posidonie?.couverture||0)*100).toFixed(0)} %, cymodocée ${((sp.cymodocee?.couverture||0)*100).toFixed(0)} %, fond nu ${((a.fond_nu||0)*100).toFixed(0)} %`,\n  `Herbes infectées analysées par le Transformer : ${inf.n_infectees || 0}` + (det.length ? ` (${det.join(' ; ')})` : ''),\n  `Évolution depuis le dernier passage : ${comp.evolution_pct != null ? comp.evolution_pct + ' % (' + comp.tendance + ')' : 'premier passage'}`,\n  `Température de l'eau : ${r.temperature_eau != null ? r.temperature_eau.toFixed(1) + ' °C' : 'inconnue'}`,\n  `Panache blanchâtre probable : ${a.panache_probable ? 'oui' : 'non'}`,\n  `Alertes créées : ${(r.alertes || []).map(x => x.type).join(', ') || 'aucune'}`];\nconst suite = [];\nif (inf.pire_niveau === 'infection critique') suite.push('expertise INSTM et transplantation (pas d’arrachage)');\nif (comp.tendance === 'dégradation') suite.push('check-up rapproché dans 15 jours');\nif (a.panache_probable) suite.push('alerte à l’usine et protection des herbiers sains voisins');\nif (comp.recolonisation_cymodocee) suite.push('suivre la recolonisation par la cymodocée');\nreturn [{ json: { zone: r.zone, alertes: r.alertes || [], faits, suite,\n  prompt: 'Rédige une analyse de 4 phrases pour la plateforme à partir de ces mesures :\\n' + faits.join('\\n') +\n          (suite.length ? '\\nSuites prévues : ' + suite.join(' ; ') : '') + '\\nTermine par la recommandation principale.',\n  secours: r.resume || faits.join('. ') } }];"
+   },
+   "id": "f1b7fb0d-dd3b-5a46-9067-bb8bf96879cd",
+   "name": "Lire le résultat",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    40,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/ia/rediger",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ agent: 'Analyse', prompt: $json.prompt, secours: $json.secours }) }}"
+   },
+   "id": "1808ec25-29aa-5ee6-83f6-270c044cc7e2",
+   "name": "Rédiger l'analyse (LLM)",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    260,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose"
+     },
+     "conditions": [
+      {
+       "id": "94ee15af-4136-44cf-a029-08bb6fabe3fd",
+       "leftValue": "={{ $('Lire le résultat').first().json.alertes.length }}",
+       "operator": {
+        "type": "number",
+        "operation": "gt"
+       },
+       "rightValue": 0
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "66f35d60-8de9-5e76-a937-63c326ad2733",
+   "name": "Des alertes ?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    480,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.n8n }}/webhook/pg-alertes",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ origine: 'analyse', alertes: $('Lire le résultat').first().json.alertes }) }}"
+   },
+   "id": "0eb99792-1798-5947-ba9c-70dce7bccf45",
+   "name": "Transmettre à l'agent Alertes",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    700,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/notifier",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ destinataire: 'equipe', agent: 'Analyse', texte: 'Analyse · ' + $('Lire le résultat').first().json.zone.nom + '\\n' + $('Rédiger l\\'analyse (LLM)').first().json.texte }) }}"
+   },
+   "id": "aab61a5b-c385-5108-b8f7-bf191203c473",
+   "name": "Informer l'équipe",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    700,
+    220
+   ]
+  },
+  {
+   "parameters": {
+    "content": "## Agent Analyse\nDéclenché par l'API après chaque POST /analyse (variable PG_N8N_URL). Résume YOLO + Transformer + température + évolution, informe l'équipe et passe les alertes à l'agent Alertes.",
+    "height": 260,
+    "width": 420
+   },
+   "id": "2168de15-9cc7-5fe1-aee6-2381020efa4a",
+   "name": "Note",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    -620,
+    -120
+   ]
+  }
+ ],
+ "connections": {
+  "Webhook pg-analyse": {
+   "main": [
+    [
+     {
+      "node": "Config",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Config": {
+   "main": [
+    [
+     {
+      "node": "Lire le résultat",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Lire le résultat": {
+   "main": [
+    [
+     {
+      "node": "Rédiger l'analyse (LLM)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Rédiger l'analyse (LLM)": {
+   "main": [
+    [
+     {
+      "node": "Des alertes ?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Des alertes ?": {
+   "main": [
+    [
+     {
+      "node": "Transmettre à l'agent Alertes",
+      "type": "main",
+      "index": 0
+     },
+     {
+      "node": "Informer l'équipe",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Informer l'équipe",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "active": false,
+ "settings": {
+  "executionOrder": "v1",
+  "saveManualExecutions": true
+ },
+ "pinData": {},
+ "meta": {
+  "templateCredsSetupCompleted": true
+ },
+ "tags": []
+}

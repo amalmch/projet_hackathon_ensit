@@ -19,3 +19,8 @@ venv/
 .DS_Store
 Thumbs.db
 *.zip
+
+# PosidoniaGuard : données produites à l'exécution
+pg-analyse/data/
+*.sqlite
+yolo/sorties/

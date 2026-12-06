@@ -1,0 +1,11 @@
+numpy
+pillow
+opencv-python-headless
+fastapi
+uvicorn
+python-multipart
+httpx
+torch            # Transformer de gravité
+transformers     # SegFormer
+onnx             # export pour le téléphone
+ultralytics      # seulement si le YOLO tourne sur cette machine (PG_MODEL, PG_MODEL_ETAT)

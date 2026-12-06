@@ -1187,3 +1187,53 @@ button {
     height: 16px;
   }
 }
+/* =====================================================================
+   Plateforme branchée sur l'API d'analyse et les agents n8n
+   ===================================================================== */
+.vues-switch { display: flex; gap: 8px; flex-wrap: wrap; }
+.prog { height: 5px; border-radius: 3px; background: var(--line-soft); overflow: hidden; }
+.prog i { display: block; height: 100%; background: linear-gradient(90deg, var(--green-2), var(--sea)); transition: width 0.4s; }
+.side .panel { border: 0; padding: 0; background: none; }
+.side .panel > h3, .side .zone-titre {
+  margin: 0 0 2px; font: 700 21px/1.1 var(--font-head); letter-spacing: 0; text-transform: none; color: var(--ink);
+}
+.side .panel h4 { margin: 16px 0 6px; font: 700 14px var(--font-head); color: var(--mute); }
+.side .muted-line { margin: 2px 0 10px; color: var(--mute); font-size: 13.5px; }
+.side .pill { display: inline-block; padding: 1px 9px; border-radius: 99px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.photo { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; background: #062b38; }
+.photo.vide { display: grid; place-items: center; color: #a9d0d3; font-size: 13px; padding: 20px; text-align: center; }
+.coord { display: flex; flex-direction: column; gap: 2px; margin: 10px 0; padding: 8px 11px; border: 1px solid var(--line); border-radius: 10px; font-variant-numeric: tabular-nums; }
+.coord b { font-size: 15.5px; white-space: nowrap; }
+.coord span { color: var(--mute); font-size: 13px; }
+.bar { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 13.5px; }
+.bar span { width: 86px; color: var(--ink-2); }
+.bar .t { flex: 1; height: 9px; border-radius: 5px; background: var(--line-soft); overflow: hidden; }
+.bar .t i { display: block; height: 100%; }
+.bar b { width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+.side .kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 12px; margin: 0; font-size: 13.5px; }
+.side .kv dt { color: var(--mute); }
+.side .kv dd { margin: 0; font-variant-numeric: tabular-nums; }
+.note { margin: 8px 0 0; font-size: 12.5px; color: var(--mute); }
+.spark { display: block; width: 100%; height: 60px; }
+.up { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; padding: 10px; border: 1px dashed var(--aqua); border-radius: 10px; font-size: 13px; color: var(--ink-2); cursor: pointer; }
+.up input { font-size: 13px; max-width: 100%; }
+.side .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.side .list { display: flex; flex-direction: column; gap: 8px; }
+.side button.item { text-align: left; font: inherit; color: inherit; cursor: pointer; width: 100%; }
+.side .item small { display: block; margin-top: 2px; }
+.log { font-size: 13px; }
+.log div { display: grid; grid-template-columns: 42px auto minmax(0, 1fr); gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
+.log time { color: var(--mute); font-variant-numeric: tabular-nums; }
+.log b { color: var(--green); }
+.question { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
+.question label { font: 700 14px var(--font-head); color: var(--mute); }
+.question textarea { font: inherit; font-size: 14px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; resize: vertical; }
+.reponse { margin: 4px 0 0; padding: 9px 11px; border-radius: 10px; background: var(--foam); font-size: 13.5px; }
+.reponse small { color: var(--mute); }
+.vignettes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.vignettes button { padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; cursor: pointer; text-align: left; }
+.vignettes img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
+.vignettes span { display: block; padding: 4px 8px; font-size: 12.5px; font-weight: 600; }
+.pts { margin: 6px 0 0; padding-left: 20px; font-size: 13px; }
+table.mini { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+table.mini td, table.mini th { padding: 4px 6px; border-bottom: 1px solid var(--line-soft); text-align: left; }

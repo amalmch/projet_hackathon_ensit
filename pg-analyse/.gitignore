@@ -1,0 +1,9 @@
+data/
+data_test/
+data_test_sev/
+models/
+results/
+__pycache__/
+data_demo/
+models/
+.env

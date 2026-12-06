@@ -65,6 +65,9 @@ function PosidoniaMapView({
   onManualMoveDrone,
   onTriggerGeolocate,
   focusTarget,
+  boats = [],
+  curtains = [],
+  plume = null,
 }) {
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
@@ -182,6 +185,18 @@ function PosidoniaMapView({
             type: "geojson",
             data: { type: "FeatureCollection", features: [] },
           },
+          plumeZone: {
+            type: "geojson",
+            data: { type: "FeatureCollection", features: [] },
+          },
+          curtainLines: {
+            type: "geojson",
+            data: { type: "FeatureCollection", features: [] },
+          },
+          boatPoints: {
+            type: "geojson",
+            data: { type: "FeatureCollection", features: [] },
+          },
         },
         layers: [
           {
@@ -241,6 +256,18 @@ function PosidoniaMapView({
             },
           },
           {
+            id: "plume-fill",
+            type: "fill",
+            source: "plumeZone",
+            paint: { "fill-color": "#f3efe2", "fill-opacity": 0.55 },
+          },
+          {
+            id: "plume-line",
+            type: "line",
+            source: "plumeZone",
+            paint: { "line-color": "#ffffff", "line-width": 1.5, "line-dasharray": [2, 2] },
+          },
+          {
             id: "mission-polygons-fill",
             type: "fill",
             source: "missionPolygons",
@@ -295,6 +322,23 @@ function PosidoniaMapView({
               "circle-radius": 7,
               "circle-color": ["get", "color"],
               "circle-stroke-color": "#ffffff",
+              "circle-stroke-width": 2,
+            },
+          },
+          {
+            id: "curtain-line",
+            type: "line",
+            source: "curtainLines",
+            paint: { "line-color": "#ffd166", "line-width": 5, "line-dasharray": [1, 1] },
+          },
+          {
+            id: "boat-points",
+            type: "circle",
+            source: "boatPoints",
+            paint: {
+              "circle-radius": 7,
+              "circle-color": "#ffd166",
+              "circle-stroke-color": "#5a3d00",
               "circle-stroke-width": 2,
             },
           },
@@ -379,7 +423,9 @@ function PosidoniaMapView({
 
         const meta = document.createElement("div");
         meta.style.cssText = "font-size:11px;color:#33595f;margin-bottom:6px";
-        meta.innerHTML = `Statut: <b>${STATUS_META[props.status]?.label || props.status}</b><br/>Surface: <b>${props.surf_ha} ha</b> · Profondeur: <b>${props.depth_m} m</b>`;
+        meta.innerHTML = props.pg_id
+          ? `Niveau : <b>${props.niveau_label || props.status}</b>` + (props.evolution_pct != null && props.evolution_pct !== "null" ? `<br/>Évolution : <b>${Number(props.evolution_pct) > 0 ? "+" : ""}${props.evolution_pct} %</b>` : "")
+          : `Statut: <b>${STATUS_META[props.status]?.label || props.status}</b><br/>Surface: <b>${props.surf_ha} ha</b> · Profondeur: <b>${props.depth_m} m</b>`;
         wrap.appendChild(meta);
 
         if (props.infection_cause) {
@@ -509,7 +555,7 @@ function PosidoniaMapView({
           geometry: { type: "Point", coordinates: [s.lon, s.lat] },
           properties: {
             ...s,
-            color: STATUS_META[s.status]?.color || "#10b981",
+            color: s.color || STATUS_META[s.status]?.color || "#10b981",
           },
         })),
       });
@@ -524,7 +570,7 @@ function PosidoniaMapView({
           },
           properties: {
             id: s.id,
-            color: STATUS_META[s.status]?.color || "#10b981",
+            color: s.color || STATUS_META[s.status]?.color || "#10b981",
           },
         })),
       });
@@ -593,6 +639,43 @@ function PosidoniaMapView({
       return () => map.off("load", apply);
     }
   }, [alerts, missions]);
+
+  // Bateaux à rideaux, rideaux posés, panache de phosphogypse (agents IA)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const apply = () => {
+      const b = map.getSource("boatPoints"), c = map.getSource("curtainLines"), p = map.getSource("plumeZone");
+      if (!b || !c || !p) return false;
+      b.setData({
+        type: "FeatureCollection",
+        features: boats.map((x) => ({
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [x.lon, x.lat] },
+          properties: { label: `${x.id}${x.statut && x.statut !== "au_port" ? " · " + x.statut.replace("_", " ") : ""}` },
+        })),
+      });
+      c.setData({
+        type: "FeatureCollection",
+        features: curtains.map((ln) => ({
+          type: "Feature",
+          geometry: { type: "LineString", coordinates: ln.map(([la, lo]) => [lo, la]) },
+          properties: {},
+        })),
+      });
+      p.setData({
+        type: "FeatureCollection",
+        features: plume
+          ? [{ type: "Feature", geometry: { type: "Polygon", coordinates: [makeCirclePolygon(plume.lat, plume.lon, plume.r || 900)] }, properties: {} }]
+          : [],
+      });
+      return true;
+    };
+    if (!apply()) {
+      map.once("load", apply);
+      return () => map.off("load", apply);
+    }
+  }, [boats, curtains, plume]);
 
   // Sync Drone & 600-point Trail
   useEffect(() => {

@@ -1,0 +1,269 @@
+{
+"ghannouch_nord_1": [
+{
+"classe": "posidonie",
+"conf": 0.911,
+"box": [
+5,
+136,
+514,
+470
+],
+"etat": "sain"
+},
+{
+"classe": "posidonie",
+"conf": 0.525,
+"box": [
+549,
+206,
+640,
+315
+],
+"etat": "sain"
+}
+],
+"ghannouch_nord_2": [
+{
+"classe": "posidonie",
+"conf": 0.841,
+"box": [
+180,
+51,
+473,
+502
+],
+"etat": "sain"
+},
+{
+"classe": "posidonie",
+"conf": 0.476,
+"box": [
+165,
+0,
+394,
+92
+],
+"etat": "sain"
+}
+],
+"ghannouch_sud_1": [
+{
+"classe": "posidonie",
+"conf": 0.881,
+"box": [
+191,
+122,
+439,
+469
+],
+"etat": "sain"
+},
+{
+"classe": "posidonie",
+"conf": 0.574,
+"box": [
+72,
+0,
+174,
+79
+],
+"etat": "sain"
+}
+],
+"ghannouch_sud_2": [
+{
+"classe": "posidonie",
+"conf": 0.934,
+"box": [
+0,
+0,
+630,
+640
+],
+"etat": "sain"
+}
+],
+"chott_1": [
+{
+"classe": "posidonie",
+"conf": 0.951,
+"box": [
+0,
+162,
+640,
+639
+],
+"etat": "infecte"
+},
+{
+"classe": "posidonie",
+"conf": 0.603,
+"box": [
+179,
+56,
+302,
+153
+],
+"etat": "infecte"
+}
+],
+"chott_2": [
+{
+"classe": "posidonie",
+"conf": 0.988,
+"box": [
+0,
+1,
+640,
+640
+],
+"etat": "infecte"
+}
+],
+"chott_analyse": [
+{
+"classe": "cymodocee",
+"conf": 0.97,
+"box": [
+0,
+0,
+640,
+640
+],
+"etat": "infecte"
+}
+],
+"port_1": [
+{
+"classe": "posidonie",
+"conf": 0.951,
+"box": [
+0,
+0,
+640,
+640
+],
+"etat": "infecte"
+}
+],
+"port_2": [
+{
+"classe": "posidonie",
+"conf": 0.991,
+"box": [
+0,
+0,
+640,
+640
+],
+"etat": "infecte"
+}
+],
+"kettana_1": [
+{
+"classe": "cymodocee",
+"conf": 0.838,
+"box": [
+0,
+224,
+387,
+639
+],
+"etat": "sain"
+},
+{
+"classe": "cymodocee",
+"conf": 0.652,
+"box": [
+558,
+541,
+586,
+640
+],
+"etat": "sain"
+},
+{
+"classe": "cymodocee",
+"conf": 0.523,
+"box": [
+80,
+539,
+153,
+640
+],
+"etat": "sain"
+},
+{
+"classe": "cymodocee",
+"conf": 0.477,
+"box": [
+392,
+509,
+418,
+639
+],
+"etat": "sain"
+},
+{
+"classe": "cymodocee",
+"conf": 0.45,
+"box": [
+335,
+502,
+356,
+640
+],
+"etat": "sain"
+}
+],
+"kettana_2": [
+{
+"classe": "cymodocee",
+"conf": 0.836,
+"box": [
+0,
+0,
+640,
+639
+],
+"etat": "sain"
+},
+{
+"classe": "cymodocee",
+"conf": 0.383,
+"box": [
+479,
+600,
+533,
+640
+],
+"etat": "sain"
+}
+],
+"zarrat": [
+{
+"classe": "posidonie",
+"conf": 0.871,
+"box": [
+0,
+0,
+306,
+639
+],
+"etat": "sain"
+},
+{
+"classe": "posidonie",
+"conf": 0.415,
+"box": [
+565,
+220,
+640,
+493
+],
+"etat": "sain"
+}
+],
+"teboulbou": []
+}

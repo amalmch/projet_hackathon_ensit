@@ -1,0 +1,595 @@
+{
+ "name": "PG · Agent Alertes (usine, bateaux à rideaux, INSTM)",
+ "nodes": [
+  {
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "pg-alertes",
+    "options": {}
+   },
+   "id": "e58f4f71-68df-59d9-84d7-e3fca53a43ad",
+   "name": "Webhook pg-alertes",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    -400,
+    0
+   ],
+   "webhookId": "e9020495-1ce2-54d3-a063-15859bef7e67"
+  },
+  {
+   "parameters": {
+    "jsCode": "// Adresses des services : à modifier ici si besoin (aucun secret).\nconst conf = {\"api\": \"http://localhost:8100\", \"n8n\": \"http://localhost:5678\"};\nconst entree = $input.first().json;\n// Webhook : les données sont dans body ; déclencheur horaire : objet vide.\nreturn [{ json: { ...conf, entree: entree.body ?? {}, declencheur: entree.body ? 'webhook' : 'horaire' } }];"
+   },
+   "id": "4c820e2d-8982-5048-8551-3700b71ce2ef",
+   "name": "Config",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    -180,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "const C = $('Config').first().json;\nconst get = (p) => this.helpers.httpRequest({ method: 'GET', url: C.api + p, json: true });\n\nconst [bateaux, zones] = await Promise.all([get('/bateaux'), get('/zones')]);\nconst out = [];\nfor (const a of (C.entree.alertes || [])) {\n  if (a.statut && a.statut !== 'ouverte') continue;              // déjà traitée\n  const z = zones.find(z => z.id === a.zone_id);\n  const grav = z?.dernier_passage?.gravite ?? null;               // null = sain\n  const libres = bateaux.filter(b => b.statut === 'au_port' || b.statut === 'disponible');\n  const d = (b) => Math.hypot(b.lat - a.lat, (b.lon - a.lon) * Math.cos(a.lat * Math.PI / 180));\n  libres.sort((x, y) => d(x) - d(y));\n  const etat = { 'très peu': 'très peu infecté', 'moyen': 'moyennement infecté', 'beaucoup': 'en infection critique' }[grav] || 'sain';\n  out.push({ json: { ...a, zone_nom: z?.nom || 'secteur de l’émissaire', gravite_zone: grav, etat_zone: etat,\n    // Rideau seulement devant un herbier sain ou très peu atteint : ailleurs il ne sauverait pas l'herbier.\n    rideau_autorise: grav === null || grav === 'très peu',\n    bateau: libres[0] || null, carte: `https://maps.google.com/?q=${a.lat},${a.lon}` } });\n}\nreturn out;"
+   },
+   "id": "870f05c7-db75-5fbc-8b80-89ada54bb27f",
+   "name": "Trier les alertes",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    40,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "rules": {
+     "values": [
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "loose"
+        },
+        "conditions": [
+         {
+          "id": "f0c62d8c-3ab3-4312-8b4e-84e879900bc3",
+          "leftValue": "={{ $json.type }}",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          },
+          "rightValue": "rejet_detecte"
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "Rejet"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "loose"
+        },
+        "conditions": [
+         {
+          "id": "3855d7fb-72c2-4dc8-9aeb-cdf7d5549bfe",
+          "leftValue": "={{ $json.type }}",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          },
+          "rightValue": "zone_a_proteger"
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "Zone à protéger"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "loose"
+        },
+        "conditions": [
+         {
+          "id": "c6a01f50-99bc-4b3a-9fb9-af01b46c0a25",
+          "leftValue": "={{ $json.type }}",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          },
+          "rightValue": "zone_tres_infectee"
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "Infection critique"
+      }
+     ]
+    },
+    "options": {
+     "fallbackOutput": "extra",
+     "renameFallbackOutput": "Autres"
+    }
+   },
+   "id": "20af74b9-4f9f-52d6-922d-0f2ea32d1b3f",
+   "name": "Type d'alerte",
+   "type": "n8n-nodes-base.switch",
+   "typeVersion": 3,
+   "position": [
+    260,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/notifier",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ destinataire: 'usine', agent: 'Alertes', texte: '⚠️ Rejet détecté près de l’émissaire, le ' + $json.t + '.\\n' + $json.message + '\\nPosition : ' + $json.carte + '\\nMerci de vérifier vos rejets. Preuve horodatée et image conservées.' }) }}"
+   },
+   "id": "27904131-8ebc-5429-84a7-225c39e500b8",
+   "name": "Alerter l'usine GCT",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    520,
+    -160
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/notifier",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ destinataire: 'autorites', agent: 'Alertes', texte: 'Rejet de phosphogypse détecté (' + $('Trier les alertes').item.json.message + '). Position : ' + $('Trier les alertes').item.json.carte }) }}"
+   },
+   "id": "ec6c5b58-d1f7-518f-a188-11dd075838c8",
+   "name": "Alerter les autorités",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    740,
+    -160
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/alertes/{{ $('Trier les alertes').item.json.id }}/statut",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ statut: 'notifiee', note: 'usine et autorités prévenues' }) }}"
+   },
+   "id": "4aaafe99-f9c4-5585-9293-158ac7f967ce",
+   "name": "Statut : notifiée",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    960,
+    -160
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose"
+     },
+     "conditions": [
+      {
+       "id": "c9d295cc-90a6-4eb3-ac57-a4500c4f73ce",
+       "leftValue": "={{ $json.rideau_autorise && $json.bateau !== null }}",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "5149504a-b2e2-541f-be28-031e328c02b3",
+   "name": "Rideau autorisé ?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    520,
+    60
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/bateaux/{{ $json.bateau.id }}",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ statut: 'en_route', cible: { alerte_id: $json.id, zone: $json.zone_nom, lat: $json.lat, lon: $json.lon } }) }}"
+   },
+   "id": "c27f734f-7cb4-5da8-99b6-f333bd708f31",
+   "name": "Envoyer le bateau",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    740,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/notifier",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ destinataire: 'bateaux', agent: 'Alertes', texte: $('Trier les alertes').item.json.bateau.nom + ' : poser le rideau anti-turbidité entre le rejet et l’herbier « ' + $('Trier les alertes').item.json.zone_nom + ' » (herbier ' + $('Trier les alertes').item.json.etat_zone + ').\\nPosition : ' + $('Trier les alertes').item.json.carte }) }}"
+   },
+   "id": "41aa0831-5955-5ba8-9f09-a02d4866c721",
+   "name": "Prévenir l'équipage",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    960,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/alertes/{{ $('Trier les alertes').item.json.id }}/statut",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ statut: 'bateau_envoye', note: $('Trier les alertes').item.json.bateau.id }) }}"
+   },
+   "id": "8006b16e-23e4-5819-bdba-29b10cefad9a",
+   "name": "Statut : bateau envoyé",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1180,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/notifier",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ destinataire: 'equipe', agent: 'Alertes', texte: 'Zone « ' + $json.zone_nom + ' » menacée par un rejet, mais ' + ($json.bateau ? 'l’herbier est déjà ' + $json.etat_zone + ' : le rideau ne le sauverait pas, check-up rapproché.' : 'aucun bateau libre : intervention manuelle nécessaire.') }) }}"
+   },
+   "id": "83e1fc01-26fb-54a6-9370-637702cfd633",
+   "name": "Pas de rideau : prévenir l'équipe",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    740,
+    160
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/ia/rediger",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ agent: 'Alertes', prompt: 'Rédige une demande d’expertise courte et polie à l’INSTM pour cette zone d’herbier : ' + $json.message + ' Position ' + $json.lat + ', ' + $json.lon + '. Demande une visite de biologistes et, si confirmé, un plan de transplantation de boutures saines. Rappelle que la posidonie est protégée.', secours: 'Demande d’expertise : ' + $json.message + ' Position ' + $json.carte + '. Visite de biologistes souhaitée, puis transplantation de boutures si confirmé.' }) }}"
+   },
+   "id": "0f0c952f-1295-54d6-b5ce-57cefd2475f4",
+   "name": "Rédiger la demande d'expertise (LLM)",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    520,
+    320
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/notifier",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ destinataire: 'instm', agent: 'Alertes', texte: $json.texte + '\\n' + $('Trier les alertes').item.json.carte }) }}"
+   },
+   "id": "d1d0005a-00de-5540-8588-e0a49b0d369d",
+   "name": "Envoyer à l'INSTM",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    740,
+    320
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/alertes/{{ $('Trier les alertes').item.json.id }}/statut",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ statut: 'expertise_demandee' }) }}"
+   },
+   "id": "d4b9ef6b-8386-59eb-913d-8da34637d8ce",
+   "name": "Statut : expertise demandée",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    960,
+    320
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/notifier",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ destinataire: 'equipe', agent: 'Alertes', texte: '[' + $json.type + '] ' + $json.message + '\\nAction : ' + $json.action }) }}"
+   },
+   "id": "ff1aa86c-0cfe-5565-aef1-311b48f599ea",
+   "name": "Informer l'équipe",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    520,
+    480
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/alertes/{{ $('Trier les alertes').item.json.id }}/statut",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ statut: 'notifiee' }) }}"
+   },
+   "id": "f2a30d79-9f1d-5be4-83ec-7ff16b99f738",
+   "name": "Statut : notifiée (autres)",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    740,
+    480
+   ]
+  },
+  {
+   "parameters": {
+    "content": "## Agent Alertes\nRejet détecté → usine GCT + autorités (preuve horodatée).\nZone à protéger → bateau libre le plus proche, SEULEMENT si l'herbier est sain ou très peu atteint ; sinon l'équipe est prévenue.\nInfection critique → demande d'expertise rédigée par le LLM, envoyée à l'INSTM (transplantation, jamais d'arrachage).\nAutres (dégradation, stress thermique, amélioration) → équipe.",
+    "height": 260,
+    "width": 420
+   },
+   "id": "d2938f9f-0b98-5835-a3d8-421b83e992cf",
+   "name": "Note",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    -620,
+    -120
+   ]
+  }
+ ],
+ "connections": {
+  "Webhook pg-alertes": {
+   "main": [
+    [
+     {
+      "node": "Config",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Config": {
+   "main": [
+    [
+     {
+      "node": "Trier les alertes",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Trier les alertes": {
+   "main": [
+    [
+     {
+      "node": "Type d'alerte",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Type d'alerte": {
+   "main": [
+    [
+     {
+      "node": "Alerter l'usine GCT",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Rideau autorisé ?",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Rédiger la demande d'expertise (LLM)",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Informer l'équipe",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Alerter l'usine GCT": {
+   "main": [
+    [
+     {
+      "node": "Alerter les autorités",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Alerter les autorités": {
+   "main": [
+    [
+     {
+      "node": "Statut : notifiée",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Rideau autorisé ?": {
+   "main": [
+    [
+     {
+      "node": "Envoyer le bateau",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Pas de rideau : prévenir l'équipe",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Envoyer le bateau": {
+   "main": [
+    [
+     {
+      "node": "Prévenir l'équipage",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Prévenir l'équipage": {
+   "main": [
+    [
+     {
+      "node": "Statut : bateau envoyé",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Rédiger la demande d'expertise (LLM)": {
+   "main": [
+    [
+     {
+      "node": "Envoyer à l'INSTM",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Envoyer à l'INSTM": {
+   "main": [
+    [
+     {
+      "node": "Statut : expertise demandée",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Informer l'équipe": {
+   "main": [
+    [
+     {
+      "node": "Statut : notifiée (autres)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "active": false,
+ "settings": {
+  "executionOrder": "v1",
+  "saveManualExecutions": true
+ },
+ "pinData": {},
+ "meta": {
+  "templateCredsSetupCompleted": true
+ },
+ "tags": []
+}

@@ -15,6 +15,18 @@ export default defineConfig({
         target: "http://127.0.0.1:8000",
         changeOrigin: true,
       },
+      // API d'analyse de Firas (YOLO + Transformer, mémoire des zones, alertes, routes des agents)
+      "/pg": {
+        target: "http://127.0.0.1:8100",
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/pg/, ""),
+      },
+      // Webhooks des agents n8n
+      "/n8n": {
+        target: "http://127.0.0.1:5678",
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/n8n/, "/webhook"),
+      },
       "/ws": {
         target: "ws://127.0.0.1:8000",
         ws: true,

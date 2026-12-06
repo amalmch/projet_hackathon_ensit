@@ -1,0 +1,290 @@
+{
+ "name": "PG · Agent Mission (planifie le drone)",
+ "nodes": [
+  {
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "pg-mission",
+    "options": {}
+   },
+   "id": "6e4d323d-eea7-5d43-878e-549e32f72bcd",
+   "name": "Webhook pg-mission",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    -400,
+    0
+   ],
+   "webhookId": "ecde0892-0285-5c2f-8005-b5610cc5d5cc"
+  },
+  {
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "cronExpression",
+       "expression": "0 6 * * *"
+      }
+     ]
+    }
+   },
+   "id": "a341dd9d-a976-52dc-a9e0-c790f673e4c8",
+   "name": "Chaque matin 6 h",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    -400,
+    200
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "// Adresses des services : à modifier ici si besoin (aucun secret).\nconst conf = {\"api\": \"http://localhost:8100\", \"n8n\": \"http://localhost:5678\", \"base_lat\": 33.896, \"base_lon\": 10.112, \"max_points\": 8};\nconst entree = $input.first().json;\n// Webhook : les données sont dans body ; déclencheur horaire : objet vide.\nreturn [{ json: { ...conf, entree: entree.body ?? {}, declencheur: entree.body ? 'webhook' : 'horaire' } }];"
+   },
+   "id": "2f75b517-9065-56bf-9f3f-f572146cfe9a",
+   "name": "Config",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    -180,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "const C = $('Config').first().json;\nconst get = (p) => this.helpers.httpRequest({ method: 'GET', url: C.api + p, json: true });\n\nconst e = C.entree;\nconst type = e.type || 'auto';                 // auto | exploration | checkup | confirmation | zone\nconst [zones, dus, alertes, active] = await Promise.all([\n  get('/zones'), get('/checkups/a-faire'), get('/alertes'), get('/missions/active')]);\nif (active && type !== 'confirmation') {\n  return [{ json: { points: [], type, raison: `Mission #${active.id} déjà en cours : rien de nouveau.` } }];\n}\nconst cand = new Map();\nconst ajoute = (z, prio, action, motif) => {\n  const k = z.id ?? `${z.lat},${z.lon}`;\n  const old = cand.get(k);\n  if (!old || old.prio < prio) cand.set(k, { zone_id: z.id ?? null, nom: z.nom || 'Point signalé', lat: z.lat, lon: z.lon, prio, action, motif });\n};\nif (type === 'confirmation' && e.lat != null) ajoute({ lat: +e.lat, lon: +e.lon, nom: e.nom || 'Suspicion de rejet' }, 100, 'confirmer_rejet', e.raison || 'suspicion de rejet');\nconst crit = new Set(alertes.filter(a => !String(a.statut).startsWith('clos') && ['zone_tres_infectee', 'degradation', 'zone_a_proteger'].includes(a.type)).map(a => a.zone_id));\nfor (const z of zones) {\n  if (type === 'zone' && !(e.zone_ids || []).includes(z.id)) continue;\n  if (type === 'zone') { ajoute(z, 90, 'analyser', 'demande de l’équipe'); continue; }\n  if (['auto', 'checkup'].includes(type) && crit.has(z.id)) ajoute(z, 80, 'analyser', 'zone sous alerte');\n  if (['auto', 'exploration'].includes(type) && !z.dernier_passage) ajoute(z, 60, 'explorer', z.origine === 'historique' ? 'ancienne zone d’herbier jamais revue' : 'jamais visitée');\n}\nif (['auto', 'checkup'].includes(type)) for (const z of dus) if (z.jours_depuis_dernier_passage != null) ajoute(z, 40, 'analyser', `check-up (${z.jours_depuis_dernier_passage} jours)`);\n// Ordre : priorité d'abord, puis plus proche voisin depuis la base (moins de batterie, moins de temps).\nconst d = (a, b) => Math.hypot((a.lat - b.lat) * 111.3, (a.lon - b.lon) * 111.3 * Math.cos(a.lat * Math.PI / 180));\nlet restants = [...cand.values()].sort((a, b) => b.prio - a.prio).slice(0, C.max_points);\nconst urgents = restants.filter(p => p.prio >= 80), autres = restants.filter(p => p.prio < 80);\nconst ordre = []; let pos = { lat: C.base_lat, lon: C.base_lon };\nfor (const groupe of [urgents, autres]) {\n  const g = [...groupe];\n  while (g.length) { g.sort((a, b) => d(pos, a) - d(pos, b)); const p = g.shift(); ordre.push(p); pos = p; }\n}\nlet km = 0; pos = { lat: C.base_lat, lon: C.base_lon };\nfor (const p of ordre) { km += d(pos, p); pos = p; }\nkm += d(pos, { lat: C.base_lat, lon: C.base_lon });\nconst raison = ordre.length ? `${ordre.length} point(s), ${km.toFixed(1)} km aller-retour : ` + ordre.map(p => `${p.nom} (${p.motif})`).join(' → ') : 'Aucune zone à visiter.';\nreturn [{ json: { type, points: ordre, km: +km.toFixed(2), raison } }];"
+   },
+   "id": "53730982-0f64-575a-b2e1-d623b3911ccd",
+   "name": "Planifier la tournée",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    40,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose"
+     },
+     "conditions": [
+      {
+       "id": "76cf1e83-55e9-4074-9f91-6fe569c679dc",
+       "leftValue": "={{ $json.points.length }}",
+       "operator": {
+        "type": "number",
+        "operation": "gt"
+       },
+       "rightValue": 0
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "2a97f041-a3b8-551c-81f6-3887a3714d8d",
+   "name": "Mission nécessaire ?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    260,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/missions",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ type: $json.type, raison: $json.raison, points: $json.points }) }}"
+   },
+   "id": "a1a90051-1e72-5420-be83-c2e2d8b20f6e",
+   "name": "Créer la mission",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    480,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/ia/rediger",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ agent: 'Mission', prompt: 'Rédige un brief de mission de 3 phrases pour le pilote du drone sous-marin. Mission : ' + $('Planifier la tournée').first().json.raison + '. Rappelle de remonter en surface pour le GPS à chaque point.', secours: 'Mission ' + $json.id + ' : ' + $('Planifier la tournée').first().json.raison }) }}"
+   },
+   "id": "e14671fc-5961-5ef8-8e44-c141dfca0407",
+   "name": "Brief pour le pilote (LLM)",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    700,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/notifier",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ destinataire: 'drone', agent: 'Mission', texte: 'Nouvelle mission #' + $('Créer la mission').first().json.id + '\\n' + $json.texte + '\\n\\nPoints : ' + $('Planifier la tournée').first().json.points.map((p, i) => `${i+1}. ${p.nom} https://maps.google.com/?q=${p.lat},${p.lon}`).join('\\n') }) }}"
+   },
+   "id": "bfd1ee2a-0d5c-591b-ac72-4d63dbb73bc3",
+   "name": "Prévenir le drone",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    920,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Config').first().json.api }}/agents/journal",
+    "options": {
+     "timeout": 60000
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ agent: 'Mission', message: $json.raison }) }}"
+   },
+   "id": "c2ede4e1-272c-56d1-b924-11efaa52bce3",
+   "name": "Journal : rien à faire",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    480,
+    220
+   ]
+  },
+  {
+   "parameters": {
+    "content": "## Agent Mission\nChoisit où envoyer le drone : point de rejet à confirmer (priorité 100), zones sous alerte (80), anciennes zones jamais revues (60), check-ups de 30 jours (40). Trie par priorité puis par plus proche voisin depuis la base.\n\nPOST /webhook/pg-mission  {\"type\": \"auto|exploration|checkup|confirmation|zone\", \"lat\", \"lon\", \"zone_ids\"}\nLe téléphone lit la mission sur GET /missions/active.",
+    "height": 260,
+    "width": 420
+   },
+   "id": "7989d980-8aa4-5ff1-b0ba-9b30ed237e18",
+   "name": "Note",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    -620,
+    -120
+   ]
+  }
+ ],
+ "connections": {
+  "Webhook pg-mission": {
+   "main": [
+    [
+     {
+      "node": "Config",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Chaque matin 6 h": {
+   "main": [
+    [
+     {
+      "node": "Config",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Config": {
+   "main": [
+    [
+     {
+      "node": "Planifier la tournée",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Planifier la tournée": {
+   "main": [
+    [
+     {
+      "node": "Mission nécessaire ?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Mission nécessaire ?": {
+   "main": [
+    [
+     {
+      "node": "Créer la mission",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Journal : rien à faire",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Créer la mission": {
+   "main": [
+    [
+     {
+      "node": "Brief pour le pilote (LLM)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Brief pour le pilote (LLM)": {
+   "main": [
+    [
+     {
+      "node": "Prévenir le drone",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "active": false,
+ "settings": {
+  "executionOrder": "v1",
+  "saveManualExecutions": true
+ },
+ "pinData": {},
+ "meta": {
+  "templateCredsSetupCompleted": true
+ },
+ "tags": []
+}
