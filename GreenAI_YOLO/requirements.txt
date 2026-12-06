@@ -1,0 +1,8 @@
+ultralytics>=8.3.0
+sahi>=0.11
+pycocotools
+onnx
+onnxruntime
+onnxslim
+# TFLite / LiteRT (étape 3) : installés automatiquement par Ultralytics, sinon :
+# pip install litert-torch ai-edge-litert      (Ultralytics ≥ 8.4)   ou   tensorflow onnx2tf   (Ultralytics 8.3)

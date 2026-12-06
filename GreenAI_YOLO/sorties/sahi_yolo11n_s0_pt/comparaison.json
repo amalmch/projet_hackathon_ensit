@@ -1,0 +1,135 @@
+{
+ "modele": "C:\\Users\\Admin\\Desktop\\GreenAI\\GreenAI_YOLO\\sorties\\yolo11n_s0\\weights\\best.pt",
+ "resultats": {
+  "normal_640": {
+   "map50_95": 0.3673,
+   "map50": 0.5894,
+   "map_petits": 0.0563,
+   "rappel_100": 0.4541,
+   "par_classe": {
+    "cymodocee": {
+     "map50_95": 0.2848,
+     "map50": 0.4872
+    },
+    "posidonie": {
+     "map50_95": 0.4498,
+     "map50": 0.6915
+    }
+   },
+   "latence_ms_p50": 10.9,
+   "latence_ms_p95": 14.7,
+   "n_images": 300,
+   "tuiles": null,
+   "gain_map50_95_vs_normal": 0.0,
+   "cout_latence_x": 1.0
+  },
+  "sahi_320_chev20": {
+   "map50_95": 0.0798,
+   "map50": 0.1401,
+   "map_petits": 0.0498,
+   "rappel_100": 0.2186,
+   "par_classe": {
+    "cymodocee": {
+     "map50_95": 0.0226,
+     "map50": 0.0663
+    },
+    "posidonie": {
+     "map50_95": 0.137,
+     "map50": 0.214
+    }
+   },
+   "latence_ms_p50": 108.2,
+   "latence_ms_p95": 123.2,
+   "n_images": 300,
+   "tuiles": {
+    "taille": 320,
+    "chevauchement": 0.2,
+    "fusion": "NMS",
+    "image_entiere_en_plus": true
+   },
+   "gain_map50_95_vs_normal": -0.2875,
+   "cout_latence_x": 9.93
+  },
+  "sahi_416_chev25": {
+   "map50_95": 0.1233,
+   "map50": 0.2428,
+   "map_petits": 0.0619,
+   "rappel_100": 0.4583,
+   "par_classe": {
+    "cymodocee": {
+     "map50_95": 0.0918,
+     "map50": 0.2157
+    },
+    "posidonie": {
+     "map50_95": 0.1548,
+     "map50": 0.2698
+    }
+   },
+   "latence_ms_p50": 58.4,
+   "latence_ms_p95": 69.9,
+   "n_images": 300,
+   "tuiles": {
+    "taille": 416,
+    "chevauchement": 0.25,
+    "fusion": "GREEDYNMM",
+    "image_entiere_en_plus": true
+   },
+   "gain_map50_95_vs_normal": -0.244,
+   "cout_latence_x": 5.36
+  },
+  "sahi_320_seul": {
+   "map50_95": 0.0176,
+   "map50": 0.0556,
+   "map_petits": 0.0498,
+   "rappel_100": 0.1313,
+   "par_classe": {
+    "cymodocee": {
+     "map50_95": 0.0194,
+     "map50": 0.0579
+    },
+    "posidonie": {
+     "map50_95": 0.0158,
+     "map50": 0.0534
+    }
+   },
+   "latence_ms_p50": 90.6,
+   "latence_ms_p95": 99.2,
+   "n_images": 300,
+   "tuiles": {
+    "taille": 320,
+    "chevauchement": 0.2,
+    "fusion": "NMS",
+    "image_entiere_en_plus": false
+   },
+   "gain_map50_95_vs_normal": -0.3497,
+   "cout_latence_x": 8.31
+  },
+  "sahi_hybride_320": {
+   "map50_95": 0.3689,
+   "map50": 0.5898,
+   "map_petits": 0.0704,
+   "rappel_100": 0.4679,
+   "par_classe": {
+    "cymodocee": {
+     "map50_95": 0.2864,
+     "map50": 0.4905
+    },
+    "posidonie": {
+     "map50_95": 0.4514,
+     "map50": 0.6891
+    }
+   },
+   "latence_ms_p50": 102.3,
+   "latence_ms_p95": 113.9,
+   "n_images": 300,
+   "tuiles": {
+    "hybride": true,
+    "taille": 320,
+    "chevauchement": 0.2,
+    "aire_max_boite_tuile": 0.02
+   },
+   "gain_map50_95_vs_normal": 0.0016,
+   "cout_latence_x": 9.39
+  }
+ }
+}

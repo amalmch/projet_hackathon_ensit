@@ -1,0 +1,59 @@
+{
+ "modele": "C:\\Users\\Admin\\Desktop\\GreenAI\\GreenAI_YOLO\\sorties\\yolo11n_s0\\weights\\best.pt",
+ "imgsz": 640,
+ "n_calibration": 200,
+ "remarque": "latences mesurées sur le processeur de cette machine, pas sur le téléphone",
+ "formats": {
+  "pytorch_fp32": {
+   "fichier": "C:\\Users\\Admin\\Desktop\\GreenAI\\GreenAI_YOLO\\sorties\\yolo11n_s0\\weights\\best.pt",
+   "taille_mo": 5.52,
+   "map50": 0.6552,
+   "map50_95": 0.4366,
+   "precision": 0.6373,
+   "rappel": 0.6237,
+   "latence_cpu_ici": {
+    "p50_ms": 38.4,
+    "p95_ms": 46.0,
+    "inference_p50_ms": 36.9,
+    "fps": 25.4
+   },
+   "perte_map50_95_pts": 0.0,
+   "perte_map50_pts": 0.0,
+   "compression_x": 1.0
+  },
+  "onnx_fp32": {
+   "fichier": "C:\\Users\\Admin\\Desktop\\GreenAI\\GreenAI_YOLO\\sorties\\yolo11n_s0\\weights\\best.onnx",
+   "taille_mo": 10.66,
+   "map50": 0.6256,
+   "map50_95": 0.394,
+   "precision": 0.6623,
+   "rappel": 0.5795,
+   "latence_cpu_ici": {
+    "p50_ms": 26.3,
+    "p95_ms": 30.9,
+    "inference_p50_ms": 23.6,
+    "fps": 37.1
+   },
+   "perte_map50_95_pts": 4.26,
+   "perte_map50_pts": 2.96,
+   "compression_x": 0.52
+  },
+  "onnx_int8": {
+   "fichier": "C:\\Users\\Admin\\Desktop\\GreenAI\\GreenAI_YOLO\\sorties\\quantif_yolo11n_s0\\best_int8.onnx",
+   "taille_mo": 3.28,
+   "map50": 0.6088,
+   "map50_95": 0.3865,
+   "precision": 0.6694,
+   "rappel": 0.5391,
+   "latence_cpu_ici": {
+    "p50_ms": 20.5,
+    "p95_ms": 25.0,
+    "inference_p50_ms": 17.7,
+    "fps": 47.2
+   },
+   "perte_map50_95_pts": 5.01,
+   "perte_map50_pts": 4.64,
+   "compression_x": 1.68
+  }
+ }
+}

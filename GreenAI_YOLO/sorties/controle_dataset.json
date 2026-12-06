@@ -1,0 +1,38 @@
+{
+ "train": {
+  "images": 4488,
+  "fichiers_polygones": 4468,
+  "fichiers_boites": 0,
+  "fichiers_melanges": 0,
+  "fichiers_vides_ou_absents": 20,
+  "lignes_invalides": 8,
+  "objets": {
+   "cymodocee": 7265,
+   "posidonie": 5603
+  }
+ },
+ "val": {
+  "images": 494,
+  "fichiers_polygones": 493,
+  "fichiers_boites": 0,
+  "fichiers_melanges": 0,
+  "fichiers_vides_ou_absents": 1,
+  "lignes_invalides": 1,
+  "objets": {
+   "cymodocee": 675,
+   "posidonie": 716
+  }
+ },
+ "test": {
+  "images": 413,
+  "fichiers_polygones": 413,
+  "fichiers_boites": 0,
+  "fichiers_melanges": 0,
+  "fichiers_vides_ou_absents": 0,
+  "lignes_invalides": 1,
+  "objets": {
+   "cymodocee": 302,
+   "posidonie": 747
+  }
+ }
+}

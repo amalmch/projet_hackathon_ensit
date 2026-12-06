@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+sorties/dataset_boites/
+sorties/data_boites.yaml
+sorties/data_resolu.yaml
+sorties/*/train_batch*.jpg
+sorties/*/val_batch*.jpg
+sorties/*/weights/last.pt
+yolo11n.pt
+yolo11s.pt
